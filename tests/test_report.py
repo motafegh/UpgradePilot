@@ -70,6 +70,48 @@ def _assert_ci_parity(test, investigation):
 
 
 class ReportProjectionTests(unittest.TestCase):
+    def test_ordinary_python_exclusion_survives_zero_wheel_loss_and_offline_reopen(self):
+        harness = _Harness()
+        harness.package_client = None
+        harness.stop_upstream_at_changelog()
+        harness.set_workflow(
+            'jobs:\n  py39:\n    runs-on: ubuntu-latest\n    steps:\n'
+            '      - uses: actions/checkout@v4\n'
+            '      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9"\n'
+            '      - run: pip install -r requirements.txt\n'
+            '  py311:\n    runs-on: ubuntu-latest\n    steps:\n'
+            '      - uses: actions/checkout@v4\n'
+            '      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.11"\n'
+            '      - run: pip install -r requirements.txt\n',
+            job_names=("py39", "py311"),
+        )
+        releases = []
+        for version, floor in (("1.1", ">=3.11"), ("1.0", ">=3.9")):
+            payload = _release_payload(name="demo", version=version)
+            payload["urls"][0].update(filename=f"demo-{version}-py3-none-any.whl", requires_python=floor)
+            releases.append(_response(200, payload))
+        session = Mock()
+        session.get.side_effect = releases
+        with patch(
+            "upgradepilot.investigation.PyPIReleaseClient",
+            side_effect=lambda **kwargs: PyPIReleaseClient(session=session, **kwargs),
+        ):
+            investigation = _run(harness, _dependency())
+
+        self.assertEqual(session.get.call_count, 2)
+        self.assertIsNone(investigation.artifact_serviceability_candidate_result)
+        report = project_investigation_report(investigation)
+        reopened = decode_report(encode_report(report))
+        compatibility = [a for a in reopened.assessments if a.owner == "impact.artifact_python_compatibility"]
+        by_job = {next(f.value for f in entry.facts if f.name == "job"): entry.state for entry in compatibility}
+        self.assertEqual(by_job, {"py39": "new_exclusion", "py311": "overlaps"})
+        overview = render_investigation_report(reopened, saved=True).split("Detailed evidence and action status")[0]
+        self.assertIn("The sole published file for demo 1.1 excludes stable Python 3.9", overview)
+        self.assertNotIn("py311", overview)
+        self.assertIn("Recorded maintainer action: abstain", overview)
+        metadata = next(s for s in reopened.sources if s.kind == "package_metadata" and s.locator.endswith("/1.1/json"))
+        self.assertIn("File Requires-Python [file_1_requires_python]: >=3.11", render_report_facts(reopened, metadata.source_id))
+
     def test_release_advisories_reopen_with_their_exact_package_source(self):
         investigation = _supported_investigation()
         proposed_payload = {**_release_payload(name="demo", version="1.1"), "vulnerabilities": []}

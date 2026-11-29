@@ -699,6 +699,10 @@ def _validate_assessment_state(assessment_id: Any, state: Any, status: str) -> N
             "available",
             *get_args(TargetArtifactEnvironmentProblemState.__value__),
         }
+    elif assessment_id.startswith("artifact-python-compatibility-"):
+        allowed = {"new_exclusion", "both_excluded", "proposed_excluded", "overlaps", "unresolved"}
+        if status != ("problem" if state == "unresolved" else "available"):
+            raise ReportValidationError("Declared Python compatibility state/status combination is invalid.")
     elif assessment_id == "artifact-environments":
         allowed = {state} if state.isdecimal() and int(state) > 0 else set()
     else:

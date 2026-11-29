@@ -45,6 +45,7 @@ from .github.changelog import ChangelogPathDiscoveryProblem
 from .github.pull_request import PullRequestIdentity
 from .github.tag import GitHubTagCommitProblem
 from .github.workflow_specialization import WorkflowJobInstance, WorkflowJobInstanceIdentity
+from .impact.artifact_python_compatibility import DeclaredPythonReleaseCompatibility
 from .impact.artifact_serviceability import (
     ArtifactServiceabilityEvidenceProblem,
     ArtifactServiceabilityImpactCandidate,
@@ -336,7 +337,7 @@ def project_investigation_report(
     return InvestigationReport(
         str(uuid4()),
         produced.astimezone(UTC).isoformat(),
-        "5",
+        "6",
         product_version,
         auth_mode,
         (
@@ -1063,9 +1064,9 @@ def _release_advisory_facts(package: PackageReleaseResult) -> tuple[ReportFact, 
 
 
 def _project_packages(p: _ReportProjection) -> None:
-    for key, topic, package in (
-        ("package", "Package evidence", p.result.package_result),
-        ("old-package", "Old package artifact evidence", p.result.old_package_result),
+    for key, topic, package, observations in (
+        ("package", "Package evidence", p.result.package_result, p.result.proposed_file_python),
+        ("old-package", "Old package artifact evidence", p.result.old_package_result, p.result.old_file_python),
     ):
         if package is None:
             p.not_evaluated(key, topic, "pypi.release")
@@ -1093,6 +1094,7 @@ def _project_packages(p: _ReportProjection) -> None:
                 ),
             )
         advisory_facts = _release_advisory_facts(package)
+        constraints = {(row.filename, row.sha256): row.requires_python for row in observations or ()}
         limitation = "Selected metadata retained as identity facts; raw provider JSON is not retained."
         if advisory_facts:
             limitation += " PyPI release advisory metadata alone leaves target exposure and mitigation unverified."
@@ -1110,6 +1112,11 @@ def _project_packages(p: _ReportProjection) -> None:
                         _fact(f"file_{i}_type", "Distribution type", f.package_type),
                         _fact(f"file_{i}_sha256", "Distribution SHA-256", f.sha256),
                         _fact(f"file_{i}_url", "Distribution URL", f.url),
+                        *(
+                            (_fact(f"file_{i}_requires_python", "File Requires-Python",
+                                   constraints[f.filename, f.sha256]),)
+                            if (f.filename, f.sha256) in constraints else ()
+                        ),
                     )
                 )
                 if available
@@ -1689,6 +1696,10 @@ def _project_artifact(p: _ReportProjection) -> None:
             if not available
             else None,
         )
+        if association.python_compatibility is not None:
+            _project_artifact_python_compatibility(
+                p, i, association.python_compatibility, facts, source,
+            )
     impact = result.artifact_serviceability_impact_result
     if impact is None:
         p.not_evaluated(
@@ -1754,15 +1765,93 @@ def _project_artifact(p: _ReportProjection) -> None:
         isinstance(candidate, ArtifactServiceabilityImpactCandidate)
         and candidate.proposed_source_distribution_available
     ):
+        environments = result.target_artifact_environment_results
+        has_declared_exclusion = any(
+            item.python_compatibility is not None and item.python_compatibility.proposed.state == "excludes"
+            for item in environments
+        )
         p.unknowns.append(
             ReportUnknown(
                 "artifact-impact",
-                "Does building the proposed source distribution succeed in the target environment?",
-                "A published source distribution is available, but a target source-build outcome was not observed.",
+                "Could the proposed source distribution build in an environment that meets its Python requirements?"
+                if has_declared_exclusion
+                else "Does building the proposed source distribution succeed in the target environment?",
+                "A published source distribution is available, and a build in another environment was not observed."
+                if has_declared_exclusion
+                else "A published source distribution is available, but a target source-build outcome was not observed.",
                 p.assessments[-1].source_ids,
                 "Target installation success or failure through source fallback is not established.",
             )
         )
+
+
+def _project_artifact_python_compatibility(
+    p: _ReportProjection, index: int, comparison: DeclaredPythonReleaseCompatibility,
+    environment_facts: tuple[ReportFact, ...], workflow_source: str,
+) -> None:
+    dependency = p.result.dependency_result
+    assert isinstance(dependency, DependencyVersionChange)
+    line = comparison.python_line
+    proposed = f"{dependency.package} {dependency.proposed_version}"
+    old = f"{dependency.package} {dependency.old_version}"
+    if comparison.proposed.state == "excludes":
+        source_count = comparison.proposed.source_distribution_count
+        source_note = ""
+        if source_count == 1:
+            source_note = ", including the source distribution,"
+        elif source_count:
+            source_note = f", including all {source_count} source distributions,"
+        if comparison.proposed.file_count == 1:
+            file_scope = f"The sole published file for {proposed}{source_note} excludes"
+        else:
+            file_scope = f"All {comparison.proposed.file_count} published files for {proposed}{source_note} exclude"
+        detail = f"{file_scope} stable Python {line} under the published Requires-Python metadata."
+        if comparison.state == "new_exclusion":
+            detail += f" At least one published file for {old} admits a stable version on that line."
+        elif comparison.state == "both_excluded":
+            detail += f" All published files for {old} also exclude that line."
+        else:
+            detail += f" Whether this exclusion is new remains unresolved for {old}."
+    elif comparison.proposed.state == "overlaps":
+        detail = f"At least one published file for {proposed} admits a stable version on Python {line}."
+    else:
+        detail = f"The published file evidence does not resolve Python {line} exclusion for {proposed}."
+
+    facts = tuple(fact for fact in environment_facts if fact.name in {"workflow", "job", "dependency_source"})
+    facts += (_fact("python", "Declared Python line", line),)
+    for role, version, result in (
+        ("Old", dependency.old_version, comparison.old),
+        ("Proposed", dependency.proposed_version, comparison.proposed),
+    ):
+        key = role.lower()
+        facts += (
+            _fact(f"{key}_version", f"{role} release", version),
+            _fact(f"{key}_result", f"{role} Python line result", result.state),
+            _fact(f"{key}_file_count", f"{role} published files", result.file_count),
+            _fact(f"{key}_overlap_count", f"{role} files admitting a stable version", result.overlapping_files),
+            _fact(f"{key}_excluded_count", f"{role} files excluding the line", result.excluding_files),
+            _fact(f"{key}_unresolved_count", f"{role} unresolved files", result.unresolved_files),
+        )
+    p.assess(
+        f"artifact-python-compatibility-{index}",
+        "Declared Python release compatibility", "impact.artifact_python_compatibility",
+        comparison.state, detail,
+        status="problem" if comparison.state == "unresolved" else "available",
+        strength="unresolved" if comparison.state == "unresolved" else "recorded_fact",
+        proposition=(
+            "Published file constraints apply if installation runs under the declared Python line. "
+            "Installation and runtime outcomes require separate evidence."
+        ),
+        facts=facts,
+        source_ids=(workflow_source, *(s.source_id for s in p.sources if s.kind == "package_metadata")),
+        limitations=tuple(
+            f"{role} release: {item}"
+            for role, result in (("Old", comparison.old), ("Proposed", comparison.proposed))
+            for item in result.limitations
+        ),
+        question="Does the proposed release exclude the declared Python line?"
+        if comparison.state == "unresolved" else None,
+    )
 
 
 def _project_python_target(p: _ReportProjection) -> None:

@@ -9,7 +9,7 @@ direct requirements, project-environment consumption, and direct invocation toge
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .caller_signature.acquisition import AcquisitionSession
 from .caller_signature.sample_python import SelectedSamplePythonJob
@@ -49,6 +49,11 @@ from .github.tag import (
     GitHubTagCommitProblem,
     GitHubTagCommitResult,
 )
+from .impact.artifact_python_compatibility import (
+    DeclaredPythonReleaseCompatibility,
+    FilePythonDeclarations,
+    evaluate_release_python_compatibility,
+)
 from .impact.artifact_serviceability import (
     ArtifactServiceabilityCandidateResult,
     ArtifactServiceabilityImpactAssessment,
@@ -73,6 +78,7 @@ from .pypi.release import (
     PyPIReleaseIndexClient,
 )
 from .target.artifact_environment import (
+    TargetArtifactEnvironmentEvidence,
     TargetArtifactEnvironmentResult,
     interpret_target_artifact_environment,
 )
@@ -134,6 +140,7 @@ class DependencySourceArtifactEnvironmentResult:
 
     dependency_source: DependencySourceContext
     target_environment: TargetArtifactEnvironmentResult
+    python_compatibility: DeclaredPythonReleaseCompatibility | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +183,8 @@ class PublicPullRequestInvestigation:
     ) = None
     workspace_revision: CheckpointRevision | None = None
     ci_workflow_inputs: tuple[WorkflowDependencyCoverageInput, ...] = ()
+    proposed_file_python: FilePythonDeclarations | None = None
+    old_file_python: FilePythonDeclarations | None = None
 
 
 def investigate_public_pull_request(
@@ -207,7 +216,15 @@ def investigate_public_pull_request(
     pull_client = pull_client or GitHubPullRequestClient(token=token)
     actions_client = actions_client or GitHubActionsClient(token=token)
     repository_client = repository_client or GitHubRepositoryClient(token=token)
-    package_client = package_client or PyPIReleaseClient(retain_advisories=True)
+    observed_file_python: dict[int, FilePythonDeclarations] = {}
+
+    def remember_file_python(release: PackageReleaseEvidence, rows: FilePythonDeclarations) -> None:
+        # The observer runs on the same release object the client returns to this investigation.
+        observed_file_python[id(release)] = rows
+
+    package_client = package_client or PyPIReleaseClient(
+        retain_advisories=True, observe_file_python=remember_file_python,
+    )
     release_index_client = release_index_client or PyPIReleaseIndexClient()
     upstream_repository_resolver = (
         upstream_repository_resolver or UpstreamRepositoryResolver()
@@ -267,6 +284,8 @@ def investigate_public_pull_request(
     runtime_dependency_state_result: RuntimeDependencyStateResult | None = None
     package_result: PackageReleaseResult | None = None
     old_package_result: PackageReleaseResult | None = None
+    proposed_file_python: FilePythonDeclarations | None = None
+    old_file_python: FilePythonDeclarations | None = None
     artifact_serviceability_candidate_result: ArtifactServiceabilityCandidateResult = (
         None
     )
@@ -310,11 +329,13 @@ def investigate_public_pull_request(
             dependency_result.proposed_version,
         )
         if isinstance(package_result, PackageReleaseEvidence):
+            proposed_file_python = observed_file_python.get(id(package_result))
             old_package_result = package_client.get_release(
                 dependency_result.package,
                 dependency_result.old_version,
             )
             if isinstance(old_package_result, PackageReleaseEvidence):
+                old_file_python = observed_file_python.get(id(old_package_result))
                 artifact_serviceability_candidate_result = (
                     build_artifact_serviceability_impact_candidate(
                         pull_request,
@@ -332,13 +353,22 @@ def investigate_public_pull_request(
                             artifact_serviceability_candidate_result
                         )
                     )
-                    target_artifact_environment_results = (
-                        _compose_target_artifact_environments(
-                            ci_coverage_result,
-                            coverage_inputs,
-                            source_contexts,
-                        )
+
+            wheel_candidate = isinstance(
+                artifact_serviceability_candidate_result, ArtifactServiceabilityImpactCandidate,
+            )
+            if wheel_candidate or proposed_file_python is not None:
+                environments = _compose_target_artifact_environments(
+                    ci_coverage_result, coverage_inputs, source_contexts,
+                )
+                if proposed_file_python is not None:
+                    environments = _evaluate_declared_python_environments(
+                        environments, old_package_result, old_file_python,
+                        package_result, proposed_file_python,
                     )
+                target_artifact_environment_results = tuple(
+                    item for item in environments if wheel_candidate or item.python_compatibility is not None
+                )
 
             upstream_repository_result = upstream_repository_resolver.resolve(
                 package_result
@@ -589,7 +619,42 @@ def investigate_public_pull_request(
         ),
         target_artifact_environment_results=target_artifact_environment_results,
         artifact_serviceability_impact_result=artifact_serviceability_impact_result,
+        proposed_file_python=proposed_file_python,
+        old_file_python=old_file_python,
     )
+
+
+def _evaluate_declared_python_environments(
+    environments: tuple[DependencySourceArtifactEnvironmentResult, ...],
+    old: PackageReleaseResult | None,
+    old_rows: FilePythonDeclarations | None,
+    proposed: PackageReleaseEvidence,
+    proposed_rows: FilePythonDeclarations,
+) -> tuple[DependencySourceArtifactEnvironmentResult, ...]:
+    """Compare each admitted static scope without assuming a job executed in that environment."""
+    results = []
+    comparisons: dict[str, DeclaredPythonReleaseCompatibility] = {}
+    old_release = old if isinstance(old, PackageReleaseEvidence) else None
+    for association in environments:
+        target = association.target_environment
+        if (
+            isinstance(target, TargetArtifactEnvironmentEvidence)
+            and target.python_version is not None
+            and target.dependency_installation_declaration == "observed"
+            and not {"strategy_context_not_interpreted", "container_context_not_interpreted"}.intersection(
+                target.limitations
+            )
+        ):
+            line = target.python_version.value
+            if line not in comparisons:
+                comparisons[line] = DeclaredPythonReleaseCompatibility(
+                    line,
+                    evaluate_release_python_compatibility(line, old_release, old_rows),
+                    evaluate_release_python_compatibility(line, proposed, proposed_rows),
+                )
+            association = replace(association, python_compatibility=comparisons[line])
+        results.append(association)
+    return tuple(results)
 
 
 def _compose_target_artifact_environments(

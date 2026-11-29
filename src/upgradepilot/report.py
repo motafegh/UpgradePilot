@@ -123,7 +123,7 @@ def render_investigation_report(
         (
             f"Report: {report.report_id}",
             f"Generated at: {report.generated_at}",
-            f"Recorded generator version: {report.generator_version}; renderer version: 14",
+            f"Recorded generator version: {report.generator_version}; renderer version: 15",
             f"Product version: {report.product_version or 'not recorded'}",
         )
     )
@@ -191,6 +191,8 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     sections.extend(_ranked_adapter_overview(report, assessments.get("caller-signature-sample-python")))
     sections.extend(_ci_log_overview(report))
     sections.extend(_ci_command_overview(report, assessments.get("ci")))
+    python_compatibility = _artifact_python_compatibility_overview(report.assessments)
+    sections.extend(python_compatibility)
     artifact = assessments.get("artifact-candidate")
     if artifact is not None and (artifact.status, artifact.state) == ("available", "established"):
         sections.extend(_artifact_overview(artifact, assessments, report.unknowns))
@@ -217,6 +219,9 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
 
     if not sections:
         return []
+    action_line = f"Recorded maintainer action: {report.action.state}"
+    if python_compatibility and action_line not in sections:
+        sections.append(action_line)
     return [
         "", "Review at a glance",
         f"Update: {transition['package']} {transition['old_version']} -> {transition['proposed_version']}",
@@ -686,6 +691,36 @@ def _artifact_overview(
                 lines.append(f"Open: {unknown.question} {unknown.reason}")
                 related.append(unknown)
     lines.append(_evidence_refs(*related))
+    return lines
+
+
+def _artifact_python_compatibility_overview(assessments: tuple[ReportAssessment, ...]) -> list[str]:
+    """Show recorded publication exclusions with their workflow scope and evidence."""
+    exclusions = []
+    for item in assessments:
+        if (
+            item.owner != "impact.artifact_python_compatibility"
+            or item.status != "available"
+            or item.state not in {"new_exclusion", "both_excluded", "proposed_excluded"}
+        ):
+            continue
+        scope = {fact.name: fact.value for fact in item.facts}
+        if all(scope.get(name) for name in ("workflow", "job", "dependency_source", "python")):
+            exclusions.append((item, scope))
+    if not exclusions:
+        return []
+
+    lines = ["", "Declared Python release compatibility"]
+    for item, scope in exclusions[:8]:
+        lines.extend((
+            f"Workflow: {scope['workflow']}",
+            f"Job: {scope['job']}; dependency source: {scope['dependency_source']}",
+            item.detail,
+            "Scope: applies if installation runs under the declared Python line; actual installation remains unobserved.",
+            _evidence_refs(item),
+        ))
+    if len(exclusions) > 8:
+        lines.append(f"{len(exclusions) - 8} more scoped exclusions in the detailed evidence.")
     return lines
 
 

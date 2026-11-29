@@ -22,6 +22,7 @@ type PythonLineSpecifierProblemState = Literal[
 ]
 
 _PYTHON_LINE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
+_MAX_PYTHON_LINE_TEXT = 64  # Bound numeric conversion of an external declaration.
 _SUPPORTED_SPECIFIER_OPERATORS = {"<", "<=", ">", ">=", "==", "!=", "~="}
 
 
@@ -62,13 +63,13 @@ def evaluate_python_line_specifier(
 
     if not isinstance(python_line, str):
         raise TypeError("python_line must be text.")
-    line_match = _PYTHON_LINE.fullmatch(python_line)
+    line_match = _PYTHON_LINE.fullmatch(python_line) if len(python_line) <= _MAX_PYTHON_LINE_TEXT else None
     if line_match is None:
         return PythonLineSpecifierProblem(
             state="invalid_python_line",
             python_line=python_line,
             requires_python=requires_python,
-            detail="The Python line must be canonical non-negative major/minor text.",
+            detail="The Python line must be bounded canonical non-negative major/minor text.",
         )
 
     if (
