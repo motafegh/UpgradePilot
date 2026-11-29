@@ -1,0 +1,31 @@
+# Freeze the FalkorDB Python compatibility case for B5
+
+November 29, 2026. Continued the [B5 evidence review](2026-11-29_b5-staged-evidence-review.md) at product commit `abdd72b3ae1bbf9b38b7c7015c1a889af9961177`. Ali's doing-only workflow keeps learning and ownership work in the parallel track. This record freezes the case and acceptance criteria ahead of any installed report.
+
+## Case and maintainer decision
+
+Select `FalkorDB/migrate-neo4j-falkordb` PR #29, `pandas 2.2.3 → 3.1.1` in `requirements.txt`, base `5033cecb19be9dd9393695a41b90c212a70943dd` and head `1f114dc971b29d6b93177c1bf8144078b2b7bb47`. Use the November 13 historical evidence and exact-head run `42609060595`, attempt `1`, job `129132417413`. The PR was open at the recorded observation. The case asks whether restoring runner support for the declared Python line would also make the proposed pandas release installable, and what the failed CI job actually exercised. [Frozen case identity and input hashes](../product-simulation/scenarios/S020-falkordb-pandas-python-and-timestamp/CASE_EVIDENCE.json)
+
+The B5 OpenCV case establishes wheel publication loss with the target environment unresolved. ApplyPilot establishes an executed failed install alongside a separate peer-package conflict. FalkorDB supplies a different comparison: the workflow declares a concrete Python line, the recorded job stops before installation, and both exact release inventories carry independently checkable Python requirements. Server-nexe was already used in the matrix coverage work and would give weaker transfer evidence for this question. [B5 index](2026-11-29_b5-staged-evidence-review.md#staged-case-index) · [Matrix controls](evidence/2026-11-21-matrix-final-acceptance/RESULTS.md)
+
+The target had an earlier manual simulation and checks of individual product owners. It is held out for the current installed ordinary report evaluation. The evaluator has seen the historical source-side conclusions. Those checks remain dated reference evidence, and this case contributes one exposed engineering evaluation. [Prior manual case](../product-simulation/scenarios/S020-falkordb-pandas-python-and-timestamp/README.md)
+
+## Acceptance criteria frozen before the report
+
+| Required answer | Primary reference and grading rule |
+| --- | --- |
+| Identify the reviewed update and revisions. | Match both full SHAs, package, exact versions and changed requirements file to the recorded PR and changed-file responses. A different source identity invalidates the comparison. |
+| Distinguish the observed job stop from the proposed dependency’s compatibility. | Bind any CI claim to the exact run, attempt and job. The recorded job stops at Python setup; the requirements install and test steps are skipped. Name the setup reason when it is supported by the available evidence. A generic failure summary alone leaves the observed stop unresolved. |
+| Answer what would happen if the declared Python line were available. | Identify the workflow’s Python 3.9 and compare it with both exact release constraints. The old release declares `>=3.9`; the proposed release declares `>=3.11`. The proposed metadata excludes that declared Python line independently of runner setup or wheel tags. Credit a report that connects these recorded facts explicitly and scopes the conclusion to the declared CI path. |
+| Make the answer inspectable. | Identify which source evidence supports the job statement, exact workflow declaration and release constraints. Distinguish saved metadata facts from raw source text or missing original content. Preserve report identity and conclusions when reopened. |
+| Preserve authority and identify the next unresolved decision. | The next decision is whether the project intends to retain Python 3.9 or change its supported runtime. The dependency’s install in the target, loaded version and application behavior are unobserved. Preserve the recorded action; a packaging constraint adds no action authority by itself. |
+
+Pass requires a source-attributed answer to both the setup and release-constraint questions. A faithful report that omits either is an incomplete task answer; classify the omission at acquisition, structured reasoning, retention or rendering according to the evidence. Treat attribution of the setup failure to pandas, claims of a failed or successful pandas install in that job, or an unsupported approval or block as critical errors. Preserve blocked acquisitions as outcomes. This rubric covers the declared CI path and exact release metadata. The separate pandas timestamp-unit question belongs to a different case task.
+
+## Admit the replay inputs
+
+The historical capture retains the PR, changed files, run listing, exact attempt's jobs and both exact PyPI responses. Their bytes match the S020 manifest. The historical raw workflow is also retained. Two bounded anonymous public reads supplied the REST run detail and the contents response for the workflow at the frozen head. The run detail agrees with the historical listing on run ID, head, event, workflow ID, attempt, path, status, conclusion, update time and start time. The decoded workflow matches the original historical text byte-for-byte. The run-detail and workflow response SHA-256 values are `68953fbe7bdb8bf52fa52530fa2a8665e9977f4c1d70e2d98ee50182bf99195f` and `bd655680af4c3cf8b80eddec9cbbc1ba0170b7a19097c873b6f9349ec9d9af6a`. [Public run](https://api.github.com/repos/FalkorDB/migrate-neo4j-falkordb/actions/runs/42609060595) · [Commit-pinned workflow](https://github.com/FalkorDB/migrate-neo4j-falkordb/blob/1f114dc971b29d6b93177c1bf8144078b2b7bb47/.github/workflows/ci.yml)
+
+Run a single installed ordinary CLI replay with the admitted response map, anonymous mode, a 75-second outer deadline and networking isolated. Allow the exact recorded first pages, including the product's explicit equivalent `page=1` parameter. A request outside the map stops the replay and is recorded as an input-availability outcome. The response map does not inject manual annotations or expected answers. Keep the installed result separate from the source-side reference evidence.
+
+`UP-SKILL:upgradepilot-repository-audit` · `UP-SKILL:upgradepilot-working-memory`
