@@ -1,13 +1,15 @@
 # UpgradePilot Current Memory
 
-**Last updated:** 2026-11-29
+**Last updated:** 2026-11-30
 **Authority:** sole owner of the live project position, current blockers, selected continuation, and current learning depth. Detailed historical evidence remains in the linked cycle/evidence records; this file intentionally summarizes the current live state.
 
 **Publication cadence:** Ali explicitly authorizes committing and pushing each coherent, appropriately validated in-scope increment as work progresses. Record actual proof and remaining debt with each increment; this publication instruction does not expand the selected implementation responsibility.
 
 ## Current position
 
-**Declared Python compatibility delivered — November 29.** The [installed build](working-memory/2026-11-29_declared-python-release-compatibility-build.md) shows that all 58 proposed pandas files exclude the exact consuming FalkorDB job's declared Python 3.9 line. The original nine requests, CI assessments and `abstain` were preserved, and both exact release constraints reopen through selected facts. Overlap and incomplete constraints are handled separately from exclusion. **Next:** evaluate whether the already retained FalkorDB job facts can make the failed setup and skipped installation easier to find, preserving the scope of raw job steps and the separate annotation evidence. Independent maintainer usefulness remains open.
+**FalkorDB CI step first-view comparison complete — November 30.** The [same-evidence comparison](working-memory/2026-11-30_falkordb-ci-step-first-view-comparison.md) puts the exact job's failed Python setup and skipped installation on lines 23–24 ahead of the compatibility finding. The sketch preserves the full report, `source-4` and `abstain`. Five control reports render identically. **Next:** add a bounded typed summary for the sole completed failed job and its reported adjacent failure/skip pair in ordinary reports, then verify it on the installed FalkorDB replay and offline. The runner annotation and independent usefulness remain separate evidence.
+
+**Declared Python compatibility delivered — November 29.** The [installed build](working-memory/2026-11-29_declared-python-release-compatibility-build.md) shows that all 58 proposed pandas files exclude the exact consuming FalkorDB job's declared Python 3.9 line. The original nine requests, CI assessments and `abstain` were preserved, and both exact release constraints reopen through selected facts. Overlap and incomplete constraints are handled separately from exclusion.
 
 **Declared Python compatibility design ready — November 29.** The [bounded plan](plans/DECLARED_PYTHON_RELEASE_COMPATIBILITY_PLAN.md) uses the existing PyPI file observer, exact workflow declarations and stable-line method, independently of wheel-tag loss. Its [design checks](working-memory/2026-11-29_declared-python-release-compatibility-design.md) verified the FalkorDB exclusion, contrasting NumPy and Soup Sieve release data, and partial or conflicting inputs.
 
