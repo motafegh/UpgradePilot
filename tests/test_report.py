@@ -248,6 +248,46 @@ class ReportProjectionTests(unittest.TestCase):
         self.assertIn("4. 'Install requirements' | 'completed' | 'failure'",
                       render_report_facts(report, sources[1].source_id))
 
+    def test_reported_failure_and_adjacent_skip_reopen_with_their_exact_job(self):
+        investigation = _supported_investigation()
+        head = investigation.pull_request.head_sha
+        run = WorkflowRun(41, 10, "CI", "pull_request", head, "completed", "failure", 2)
+        failed = WorkflowStep(3, "Set up Python", "completed", "failure")
+        skipped = WorkflowStep(4, "Install dependencies", "completed", "skipped")
+        job = WorkflowJob(71, 41, "test", head, "completed", "failure", (failed, skipped))
+
+        def report_for(evidence):
+            result = replace(investigation, workflow_evidence=evidence)
+            return decode_report(encode_report(project_investigation_report(result)))
+
+        result = report_for(((run, (job,)),))
+        source, = (s for s in result.sources if s.kind == "workflow_execution")
+        opening = render_investigation_report(result, saved=True).split("Detailed evidence and action status")[0]
+        self.assertIn("Run 41 attempt 2, job 71 'test'", opening)
+        self.assertIn("Step 3 'Set up Python': failure\nStep 4 'Install dependencies': skipped", opening)
+        self.assertIn(f"--show-facts {source.source_id}", opening)
+        self.assertIn("Recorded maintainer action: abstain", opening)
+        full_steps = render_report_facts(result, source.source_id)
+        self.assertIn("4. 'Install dependencies' | 'completed' | 'skipped'", full_steps)
+
+        for evidence in (
+            ((run, (replace(job, steps=None),)),),
+            ((run, (replace(job, steps=(failed, replace(skipped, number=5))),)),),
+            ((run, (replace(job, steps=(failed, replace(skipped, conclusion="failure"))),)),),
+            ((run, (job, replace(job, job_id=72))),),
+            ((run, (job,)), (replace(run, run_attempt=3), (job,))),
+        ):
+            with self.subTest(evidence=evidence):
+                self.assertNotIn("GitHub-reported CI steps", render_investigation_report(report_for(evidence)))
+
+        raw, = (fact for fact in source.identity if fact.name == "job_71_reported_steps")
+        with patch("upgradepilot.report_projection._REPORTED_STEP_DETAIL_BYTES", serialized_source_fact_bytes(raw)):
+            trimmed = report_for(((run, (job,)),))
+        retained, = (s for s in trimmed.sources if s.kind == "workflow_execution")
+        self.assertIn(raw, retained.identity)
+        self.assertFalse(any(f.name == "job_71_failed_step_number" for f in retained.identity))
+        self.assertNotIn("GitHub-reported CI steps", render_investigation_report(trimmed, saved=True))
+
     def test_step_detail_budget_counts_serialized_bytes_and_preserves_whole_attempts(self):
         investigation = _supported_investigation()
         head = investigation.pull_request.head_sha

@@ -123,7 +123,7 @@ def render_investigation_report(
         (
             f"Report: {report.report_id}",
             f"Generated at: {report.generated_at}",
-            f"Recorded generator version: {report.generator_version}; renderer version: 15",
+            f"Recorded generator version: {report.generator_version}; renderer version: 16",
             f"Product version: {report.product_version or 'not recorded'}",
         )
     )
@@ -191,6 +191,8 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     sections.extend(_ranked_adapter_overview(report, assessments.get("caller-signature-sample-python")))
     sections.extend(_ci_log_overview(report))
     sections.extend(_ci_command_overview(report, assessments.get("ci")))
+    reported_steps = _ci_reported_step_overview(report, assessments.get("ci"))
+    sections.extend(reported_steps)
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)
     artifact = assessments.get("artifact-candidate")
@@ -220,13 +222,64 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     if not sections:
         return []
     action_line = f"Recorded maintainer action: {report.action.state}"
-    if python_compatibility and action_line not in sections:
+    if (python_compatibility or reported_steps) and action_line not in sections:
         sections.append(action_line)
     return [
         "", "Review at a glance",
         f"Update: {transition['package']} {transition['old_version']} -> {transition['proposed_version']}",
         *sections,
         "", "Detailed evidence and action status",
+    ]
+
+
+def _ci_reported_step_overview(report: InvestigationReport, ci: ReportAssessment | None) -> list[str]:
+    """Display the producer's saved step pair within its exact reported job."""
+    attempts = [source for source in report.sources if source.kind == "workflow_execution"]
+    if ci is None or len(attempts) != 1:
+        return []
+    source, = attempts
+    if source.retention != "selected_facts" or source.source_id not in ci.source_ids:
+        return []
+    facts = {fact.name: fact.value for fact in source.identity}
+    head = next((fact.value for fact in report.identity if fact.name == "head_sha"), None)
+    if (not head or len(facts) != len(source.identity) or "reported_steps_omission" in facts
+            or (facts.get("head_sha"), facts.get("status"), facts.get("conclusion"),
+                facts.get("captured_job_count")) != (head, "completed", "failure", "1")):
+        return []
+    job_ids = [match[1] for key in facts if (match := re.fullmatch(r"job_([1-9][0-9]*)_name", key))]
+    if len(job_ids) != 1:
+        return []
+    job_id, = job_ids
+    prefix = f"job_{job_id}_"
+    if (facts.get(prefix + "head_sha"), facts.get(prefix + "status"),
+            facts.get(prefix + "conclusion")) != (head, "completed", "failure"):
+        return []
+    job, rows, failed, skipped = (facts.get(prefix + field, "") for field in (
+        "name", "reported_steps", "failed_step_name", "skipped_step_name",
+    ))
+    run, attempt = (facts.get(field, "") for field in ("run_id", "run_attempt"))
+    failed_number, skipped_number = (
+        facts.get(prefix + field, "") for field in ("failed_step_number", "skipped_step_number")
+    )
+    if not all((job, rows, failed, skipped)) or not all(
+        re.fullmatch(r"[1-9][0-9]*", number) for number in (run, attempt, failed_number, skipped_number)
+    ):
+        return []
+    # Check the saved summary still names retained rows, without parsing legacy row text.
+    expected_rows = {
+        f"{failed_number}. {failed!r} | 'completed' | 'failure'",
+        f"{skipped_number}. {skipped!r} | 'completed' | 'skipped'",
+    }
+    if not expected_rows.issubset(rows.split("\n")):
+        return []
+
+    return [
+        "", "GitHub-reported CI steps",
+        f"Run {run} attempt {attempt}, job {job_id} {job!r}",
+        f"Step {failed_number} {failed!r}: failure",
+        f"Step {skipped_number} {skipped!r}: skipped",
+        "Scope: reported step outcomes for this job. Failure cause and dependency command execution require separate evidence.",
+        f"Inspect the captured attempt with --open-report PATH --show-facts {source.source_id}.",
     ]
 
 

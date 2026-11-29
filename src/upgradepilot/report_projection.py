@@ -337,7 +337,7 @@ def project_investigation_report(
     return InvestigationReport(
         str(uuid4()),
         produced.astimezone(UTC).isoformat(),
-        "6",
+        "7",
         product_version,
         auth_mode,
         (
@@ -492,6 +492,7 @@ def _reported_job_steps(job: WorkflowJob) -> ReportFact:
 
 def _attempt_step_facts(
     jobs: tuple[WorkflowJob, ...], available_bytes: int,
+    *, summary: tuple[ReportFact, ...] = (),
 ) -> tuple[tuple[ReportFact, ...], int]:
     """Admit detail for the whole attempt or keep only its inventory."""
     facts = []
@@ -506,7 +507,43 @@ def _attempt_step_facts(
                 0,
             )
         facts.append(fact)
+    # The compact view shares the budget and never displaces already retained rows.
+    summary_bytes = sum(serialized_source_fact_bytes(fact) for fact in summary)
+    if used_bytes + summary_bytes <= available_bytes:
+        facts.extend(summary)
+        used_bytes += summary_bytes
     return tuple(facts), used_bytes
+
+
+def _reported_failed_step_pair(
+    run: WorkflowRun, jobs: tuple[WorkflowJob, ...], head: str,
+) -> tuple[ReportFact, ...]:
+    """Select two directly reported adjacent outcomes from one unambiguous job."""
+    if (run.event, run.head_sha, run.status, run.conclusion) != (
+        "pull_request", head, "completed", "failure",
+    ) or len(jobs) != 1:
+        return ()
+    job, = jobs
+    if (job.run_id, job.head_sha, job.status, job.conclusion) != (
+        run.run_id, head, "completed", "failure",
+    ) or not job.steps:
+        return ()
+
+    steps = {step.number: step for step in job.steps}
+    failures = [step for step in job.steps if (step.status, step.conclusion) == ("completed", "failure")]
+    if len(steps) != len(job.steps) or len(failures) != 1:
+        return ()
+    failed, = failures
+    skipped = steps.get(failed.number + 1)
+    if skipped is None or (skipped.status, skipped.conclusion) != ("completed", "skipped"):
+        return ()
+    prefix = f"job_{job.job_id}_"
+    return (
+        _fact(prefix + "failed_step_number", "Failed step number", failed.number),
+        _fact(prefix + "failed_step_name", "Failed step label", failed.name),
+        _fact(prefix + "skipped_step_number", "Following skipped step number", skipped.number),
+        _fact(prefix + "skipped_step_name", "Following skipped step label", skipped.name),
+    )
 
 
 def _project_ci(
@@ -524,7 +561,11 @@ def _project_ci(
             raise ReportValidationError(
                 f"Duplicate workflow job ID in run {run.run_id} attempt {run.run_attempt}."
             )
-        step_facts, used_bytes = _attempt_step_facts(jobs, remaining_step_bytes)
+        summary = (
+            _reported_failed_step_pair(run, jobs, pull_request.head_sha)
+            if len(workflow_evidence) == 1 else ()
+        )
+        step_facts, used_bytes = _attempt_step_facts(jobs, remaining_step_bytes, summary=summary)
         remaining_step_bytes -= used_bytes
         run_refs.append(
             p.source(
