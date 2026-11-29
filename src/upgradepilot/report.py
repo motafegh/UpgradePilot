@@ -123,7 +123,7 @@ def render_investigation_report(
         (
             f"Report: {report.report_id}",
             f"Generated at: {report.generated_at}",
-            f"Recorded generator version: {report.generator_version}; renderer version: 13",
+            f"Recorded generator version: {report.generator_version}; renderer version: 14",
             f"Product version: {report.product_version or 'not recorded'}",
         )
     )
@@ -194,6 +194,14 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     artifact = assessments.get("artifact-candidate")
     if artifact is not None and (artifact.status, artifact.state) == ("available", "established"):
         sections.extend(_artifact_overview(artifact, assessments, report.unknowns))
+    elif (artifact is not None and artifact.owner == "impact.artifact_serviceability"
+          and (artifact.status, artifact.state) == ("not_evaluated", "not evaluated")):
+        failure = _artifact_release_failure_overview(report, assessments, transition)
+        if failure:
+            sections.extend(failure)
+            action_line = f"Recorded maintainer action: {report.action.state}"
+            if action_line not in sections:
+                sections.append(action_line)
 
     support = assessments.get("support-drop")
     tag = assessments.get("tag")
@@ -679,6 +687,61 @@ def _artifact_overview(
                 related.append(unknown)
     lines.append(_evidence_refs(*related))
     return lines
+
+
+def _artifact_release_failure_overview(
+    report: InvestigationReport, assessments: dict[str, ReportAssessment],
+    transition: dict[str, str],
+) -> list[str]:
+    """Present the recorded release acquisition stop with its exact metadata reference."""
+    proposed = assessments.get("package")
+    old = assessments.get("old-package")
+    if (proposed is None or old is None
+            or proposed.owner != "pypi.release" or old.owner != "pypi.release"):
+        return []
+
+    package = transition["package"]
+    proposed_version = transition["proposed_version"]
+    old_version = transition["old_version"]
+    failed_state = ("problem", "acquisition_failed")
+    proposed_state = proposed.status, proposed.state
+    old_state = old.status, old.state
+
+    # The ordinary investigation attempts the old lookup only after it has proposed metadata.
+    if proposed_state == failed_state and old_state == ("not_evaluated", "not evaluated"):
+        failed, role, version = proposed, "Proposed", proposed_version
+        other = f"Old release metadata ({old_version}): not evaluated."
+    elif old_state == failed_state and proposed_state == ("available", "available"):
+        if not _matches_requested_release(proposed.facts, package, proposed_version):
+            return []
+        failed, role, version = old, "Old", old_version
+        other = f"Proposed release metadata ({proposed_version}): available."
+    else:
+        return []
+
+    if not failed.detail.strip() or not _matches_requested_release(failed.facts, package, version):
+        return []
+    metadata = [
+        source for source in report.sources
+        if source.source_id in failed.source_ids and source.kind == "package_metadata"
+    ]
+    if (len(metadata) != 1 or metadata[0].retention != "selected_facts"
+            or not _matches_requested_release(metadata[0].identity, package, version)):
+        return []
+    references = dict.fromkeys((metadata[0].source_id, *failed.source_ids))
+    return [
+        "", "Published artifact comparison: not evaluated",
+        f"{role} release metadata ({version}): {failed.detail}",
+        other,
+        "Evidence references: " + ", ".join(references),
+    ]
+
+
+def _matches_requested_release(facts: tuple[ReportFact, ...], package: str, version: str) -> bool:
+    identity = {fact.name: fact.value for fact in facts}
+    return len(identity) == len(facts) and (
+        identity.get("requested_package"), identity.get("requested_version")
+    ) == (package, version)
 
 
 def _evidence_refs(*records: ReportAssessment | ReportUnknown) -> str:

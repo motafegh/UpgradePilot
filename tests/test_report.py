@@ -121,6 +121,62 @@ class ReportProjectionTests(unittest.TestCase):
         self.assertIn("Exact release response unavailable or unadmitted.", render_report_facts(report, package_source.source_id))
         old = next(a for a in report.assessments if a.assessment_id == "old-package")
         self.assertEqual(old.status, "not_evaluated")
+        self.assertNotIn(
+            "Published artifact comparison: not evaluated", render_investigation_report(report),
+        )
+
+    def test_release_acquisition_failure_opening_uses_exact_saved_evidence(self):
+        investigation = _supported_investigation()
+        for role, version, other_metadata in (
+            ("Proposed", "1.1", "Old release metadata (1.0): not evaluated."),
+            ("Old", "1.0", "Proposed release metadata (1.1): available."),
+        ):
+            with self.subTest(role=role):
+                unavailable = PackageReleaseProblem(
+                    "acquisition_failed", "demo", "demo", version, _package(version).source_url,
+                    "PyPI returned HTTP 429 for the release request.", 429,
+                )
+                if role == "Proposed":
+                    failed_investigation = replace(
+                        investigation, package_result=unavailable, upstream_repository_result=None,
+                    )
+                else:
+                    failed_investigation = replace(investigation, old_package_result=unavailable)
+                report = project_investigation_report(failed_investigation)
+                metadata = next(
+                    source for source in report.sources
+                    if source.kind == "package_metadata" and source.locator == unavailable.source_url
+                )
+                expected = (
+                    "Published artifact comparison: not evaluated\n"
+                    f"{role} release metadata ({version}): {unavailable.detail}\n"
+                    f"{other_metadata}\nEvidence references: {metadata.source_id}, "
+                )
+                original_view = render_investigation_report(report)
+                reopened = decode_report(encode_report(report))
+                saved_view = render_investigation_report(reopened, saved=True)
+                original_opening = original_view.split("Detailed evidence and action status")[0]
+                saved_opening = saved_view.split("Detailed evidence and action status")[0]
+                self.assertEqual(
+                    original_opening.replace("new investigation report", "saved report; no live refresh"),
+                    saved_opening,
+                )
+                self.assertIn(expected, saved_opening)
+                self.assertIn("Recorded maintainer action: abstain", saved_opening)
+                self.assertIn("Artifact serviceability candidate: not evaluated", saved_view)
+
+                mismatched_metadata = replace(metadata, identity=tuple(
+                    replace(fact, value="9.9") if fact.name == "requested_version" else fact
+                    for fact in metadata.identity
+                ))
+                mismatched_report = replace(reopened, sources=tuple(
+                    mismatched_metadata if source.source_id == metadata.source_id else source
+                    for source in reopened.sources
+                ))
+                self.assertNotIn(
+                    "Published artifact comparison: not evaluated",
+                    render_investigation_report(mismatched_report, saved=True),
+                )
 
     def test_attempt_sources_identify_workflows_before_inspection(self):
         investigation = _supported_investigation()
