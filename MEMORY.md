@@ -1,13 +1,15 @@
 # UpgradePilot Current Memory
 
-**Last updated:** 2026-11-28
+**Last updated:** 2026-11-29
 **Authority:** sole owner of the live project position, current blockers, selected continuation, and current learning depth. Detailed historical evidence remains in the linked cycle/evidence records; this file intentionally summarizes the current live state.
 
 **Publication cadence:** Ali explicitly authorizes committing and pushing each coherent, appropriately validated in-scope increment as work progresses. Record actual proof and remaining debt with each increment; this publication instruction does not expand the selected implementation responsibility.
 
 ## Current position
 
-**MapProxy selector screen complete — November 28.** The [exact-head scan](working-memory/2026-11-28_mapproxy-selector-use-screen.md) verified 662 files and traced the pinned WebTest and Beautiful Soup wrappers. The tracked WMS test path uses lxml. The screen found no Soup Sieve selector call or fixture tied to the two documented changes. Defer inference for this task. The saved changelog opens directly, and the 4.0 section alone is 9,524 characters against the 4,096-character complete-window cap. **Next:** review that boundary for the existing Python-support task before deciding whether a change is warranted.
+**Scoped engineering pilot qualified — November 29.** The [installed pilot checks](working-memory/2026-11-29_engineering-pilot-qualification.md) reproduced three ordinary reports, RainbowChess’s complete source comparison, Spotify’s request-limited result and the published AV-Tracer offline walkthrough. Keep the 4,096-character changelog window limit. The exact MapProxy 4.0 section has no explicit Python support removal, both releases declare `Requires-Python >=3.11.5`, and the original remains inspectable offline. Independent maintainer usefulness remains open. **Next:** inventory the existing case evidence against the B5 staged-corpus requirements and select the smallest decision-relevant contrast that closes a remaining proof gap.
+
+**MapProxy selector screen complete — November 28.** The [exact-head scan](working-memory/2026-11-28_mapproxy-selector-use-screen.md) verified 662 files and traced the pinned WebTest and Beautiful Soup wrappers. The tracked WMS test path uses lxml. The screen found no Soup Sieve selector call or fixture tied to the two documented changes. The November 29 pilot check resolved the subsequent changelog-window decision.
 
 **Grounded explanation checkpoint complete — November 28.** The [baseline and candidate screen](working-memory/2026-11-28_evidence-grounded-explanation-checkpoint.md) reopened RainbowChess and combined AV-Tracer offline. Direct source inspection recovers the alternate RainbowChess path, and AV-Tracer already presents the decisive static-versus-job distinction. Defer inference on both. MapProxy has verified Soup Sieve 4.0 selector changes in the exact tagged changelog.
 

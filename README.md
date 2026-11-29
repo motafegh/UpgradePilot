@@ -68,6 +68,10 @@ python -m upgradepilot --open-report PATH
 
 Pass `owner/repository` and a positive PR number as separate arguments, not a full PR URL. The CLI has no model-selection, endpoint or replay flags. Installing the product does not require the separate LangGraph experiment dependencies.
 
+### Try the pilot offline
+
+The [AV-Tracer walkthrough](examples/av-tracer/README.md#open-offline) uses the installed CLI and two checked-in captures of the same dependency update. Start with the saved source comparison, then open the combined capture to inspect the selected CI job observation. Both reports record an `abstain` decision and explain the remaining uncertainty. The walkthrough uses the files in this checkout and works without a local model or GitHub credentials.
+
 ### Configure the conditional semantic provider
 
 A real investigation reads public GitHub/PyPI/upstream evidence. When sufficient upstream evidence activates Python-support semantic extraction, it calls the local provider configured in [the extractor](src/upgradepilot/upstream/support_drop_extractor.py):

@@ -11,18 +11,16 @@ The [source-only receipt](../../working-memory/evidence/2026-11-11-av-tracer-exa
 
 ## Open offline
 
-From a checkout with UpgradePilot’s Python environment set up, extract the archive into an owner-only directory outside Git. The Workspace reader requires that location and ownership for both live and read-only stores.
+From the checkout root, activate the environment from the [installation quickstart](../../README.md#install-and-check-the-command). Extract the archive into an owner-only directory outside Git. The Workspace reader requires that location and ownership for both live and read-only stores.
 
 ```bash
 capture_dir=$(mktemp -d /tmp/upgradepilot-av-tracer.XXXXXXXX)
-(umask 077 && .venv/bin/python -m zipfile -e examples/av-tracer/av-tracer-pr-11.zip "$capture_dir")
+(umask 077 && python -m zipfile -e examples/av-tracer/av-tracer-pr-11.zip "$capture_dir")
 (cd "$capture_dir" && sha256sum -c SHA256SUMS)
 
-PYTHONPATH=src .venv/bin/python -m upgradepilot \
-  --open-report "$capture_dir/source-only/report.json"
+upgradepilot --open-report "$capture_dir/source-only/report.json"
 
-PYTHONPATH=src .venv/bin/python -m upgradepilot \
-  --open-workspace "$capture_dir/source-and-ci/workspace" \
+upgradepilot --open-workspace "$capture_dir/source-and-ci/workspace" \
   --revision b2a491b4b7864342b920fe51a0694f4c \
   --show-source source-48
 ```
