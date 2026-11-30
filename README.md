@@ -72,6 +72,38 @@ Pass `owner/repository` and a positive PR number as separate arguments, not a fu
 
 The [AV-Tracer walkthrough](examples/av-tracer/README.md#open-offline) uses the installed CLI and two checked-in captures of the same dependency update. Start with the saved source comparison, then open the combined capture to inspect the selected CI job observation. Both reports record an `abstain` decision and explain the remaining uncertainty. The walkthrough uses the files in this checkout and works without a local model or GitHub credentials.
 
+### Try the ordinary pilot from checkout
+
+After installing, run this public FalkorDB case in a fresh directory. This live anonymous run depends on GitHub and PyPI availability. The verified observation used the SHA pair below and reached the artifact and CI evidence without a local model. Check the printed revisions before comparing outcomes. A different revision is a new case.
+
+```bash
+run_dir=$(mktemp -d)
+timeout --kill-after=5s 120s upgradepilot FalkorDB/migrate-neo4j-falkordb 29 \
+  --github-auth anonymous --save-report "$run_dir/report.json" &&
+  upgradepilot --open-report "$run_dir/report.json"
+```
+
+The verified base was `5033cecb19be9dd9393695a41b90c212a70943dd` and the head was `1f114dc971b29d6b93177c1bf8144078b2b7bb47`. The report showed pandas 2.2.3 → 3.1.1, failed Python setup and skipped installation in the captured job, plus the independent metadata exclusion of Python 3.9. The recorded action was `abstain`. Use the IDs in your report’s evidence references. In the verified run these commands recovered the job and both exact release inventories. [Qualification and limits](working-memory/2026-11-30_clean-checkout-ordinary-qualification.md)
+
+```bash
+upgradepilot --open-report "$run_dir/report.json" --show-facts source-4
+upgradepilot --open-report "$run_dir/report.json" --show-facts source-11
+upgradepilot --open-report "$run_dir/report.json" --show-facts source-13
+```
+
+To check recovery on Linux with user and network namespaces available, use the installed command with networking disabled. The first command should return exit 3 and leave `stopped.json` absent. The second should still reopen the historical evidence from your saved report. If the live run failed before saving, use the AV-Tracer walkthrough above to try offline inspection.
+
+```bash
+cli=$(command -v upgradepilot)
+stop_code=0
+timeout --kill-after=5s 25s unshare -Urn env -i PATH=/usr/bin:/bin HOME="$run_dir" \
+  "$cli" FalkorDB/migrate-neo4j-falkordb 29 \
+  --github-auth anonymous --save-report "$run_dir/stopped.json" || stop_code=$?
+test "$stop_code" -eq 3 && test ! -e "$run_dir/stopped.json" &&
+  unshare -Urn env -i PATH=/usr/bin:/bin HOME="$run_dir" \
+    "$cli" --open-report "$run_dir/report.json"
+```
+
 ### Configure the conditional semantic provider
 
 A real investigation reads public GitHub/PyPI/upstream evidence. When sufficient upstream evidence activates Python-support semantic extraction, it calls the local provider configured in [the extractor](src/upgradepilot/upstream/support_drop_extractor.py):
