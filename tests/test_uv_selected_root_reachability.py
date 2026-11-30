@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
+from unittest.mock import patch
 
 from upgradepilot.dependency.change import DependencyChangeSourceEvidence
 from upgradepilot.dependency.environment import UvLockDependencyContext
@@ -92,6 +94,57 @@ name = "soupsieve"
 version = "2.8.4"
 source = {{ registry = "https://pypi.org/simple" }}
 '''
+
+
+_WORKSPACE_MEMBER_LOCK = '''version = 1
+revision = 3
+[manifest]
+members = ["demo", "workspace_docs", "legacy"]
+
+[[package]]
+name = "demo"
+source = { editable = "." }
+[package.dev-dependencies]
+docs = [{ name = "pytest" }]
+
+[[package]]
+name = "workspace-docs"
+source = { virtual = "packages/docs" }
+[package.dev-dependencies]
+docs = [{ name = "beautifulsoup4" }]
+
+[[package]]
+name = "legacy"
+source = { editable = "packages/legacy" }
+[package.dev-dependencies]
+docs = [{ name = "soupsieve" }]
+
+[[package]]
+name = "pytest"
+version = "9.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "beautifulsoup4"
+version = "4.14.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [{ name = "soupsieve" }]
+
+[[package]]
+name = "soupsieve"
+version = "2.8.4"
+source = { registry = "https://pypi.org/simple" }
+'''
+
+
+def _workspace_file(*, project_root: str | None = None) -> RepositoryTextFile:
+    path = f"{project_root}/pyproject.toml" if project_root else "pyproject.toml"
+    return RepositoryTextFile(
+        repository=_REPOSITORY,
+        path=path,
+        revision=_HEAD_SHA,
+        content='[tool.uv.workspace]\nmembers = ["packages/docs"]\n',
+    )
 
 
 class UvSelectedRootReachabilityTests(unittest.TestCase):
@@ -189,6 +242,134 @@ source = { registry = "https://pypi.org/simple" }
 
         self.assertEqual(result.state, "unresolved")
         self.assertEqual(result.reason, "uv_selected_root_workspace_scope_not_exhausted")
+
+    def test_named_group_resolves_from_declared_nested_workspace_member(self) -> None:
+        root = "services/api"
+        lock = _lock(
+            _WORKSPACE_MEMBER_LOCK.replace('docs = [{ name = "pytest" }]', 'test = [{ name = "pytest" }]'),
+            path=f"{root}/uv.lock",
+        )
+        declaration = _declaration(
+            DependencyGroupSelector("docs"),
+            AllOptionalExtrasSelector(),
+            project_root=root,
+            package_scope="all_workspace_packages",
+        )
+
+        result = evaluate_uv_selected_root_reachability(
+            _context(lock),
+            declaration,
+            lock_file=lock,
+            workspace_project_file=_workspace_file(project_root=root),
+        )
+
+        self.assertEqual(result.state, "reachable")
+        self.assertEqual(result.project_root, root)
+        self.assertEqual(result.selectors, declaration.selectors)
+        self.assertEqual(result.reachability_kind, "transitive")
+        self.assertEqual(result.witness_path, ("beautifulsoup4", "soupsieve"))
+        self.assertIn("'services/api/packages/docs'", result.detail)
+        self.assertIn("'services/api/pyproject.toml'", result.detail)
+        self.assertIn("'services/api/uv.lock'", result.detail)
+
+    def test_member_requires_exact_literal_workspace_declaration(self) -> None:
+        lock = _lock(_WORKSPACE_MEMBER_LOCK)
+        project = _workspace_file()
+        declaration = _declaration(
+            DependencyGroupSelector("docs"), package_scope="all_workspace_packages",
+        )
+        baseline = evaluate_uv_selected_root_reachability(
+            _context(lock), declaration, lock_file=lock,
+        )
+
+        for label, source in (
+            ("excluded", replace(project, content=project.content + 'exclude = ["packages/docs"]\n')),
+            ("glob exclusion", replace(project, content=project.content + 'exclude = ["packages/*"]\n')),
+            ("glob member", replace(project, content=project.content.replace("packages/docs", "packages/*"))),
+            ("unlisted", replace(project, content=project.content.replace("packages/docs", "packages/other"))),
+            ("traversal", replace(project, content=project.content.replace("packages/docs", "../packages/docs"))),
+            ("malformed", replace(project, content="[tool.uv.workspace")),
+            ("conflicts", replace(project, content="[tool.uv]\nconflicts = []\n" + project.content)),
+            ("foreign", replace(project, repository="another/project")),
+            ("wrong revision", replace(project, revision=_OTHER_SHA)),
+            ("wrong path", replace(project, path="other/pyproject.toml")),
+        ):
+            with self.subTest(label=label):
+                result = evaluate_uv_selected_root_reachability(
+                    _context(lock), declaration, lock_file=lock, workspace_project_file=source,
+                )
+                self.assertEqual(result, baseline)
+
+    def test_member_requires_unique_corroborating_lock_and_unconditional_group_path(self) -> None:
+        declaration = _declaration(
+            DependencyGroupSelector("docs"), package_scope="all_workspace_packages",
+        )
+        for label, content in (
+            ("missing member name", _WORKSPACE_MEMBER_LOCK.replace('"workspace_docs", ', "")),
+            ("duplicate normalized member name", _WORKSPACE_MEMBER_LOCK.replace(
+                '"workspace_docs"', '"workspace_docs", "workspace-docs"',
+            )),
+            ("conflicting lock", _WORKSPACE_MEMBER_LOCK.replace("[manifest]", "conflicts = []\n[manifest]")),
+            ("ambiguous source path", _WORKSPACE_MEMBER_LOCK + '''
+[[package]]
+name = "another-member"
+source = { editable = "./packages/docs" }
+'''),
+            ("missing group", _WORKSPACE_MEMBER_LOCK.replace(
+                'docs = [{ name = "beautifulsoup4" }]', 'test = [{ name = "beautifulsoup4" }]',
+            )),
+            ("conditional edge", _WORKSPACE_MEMBER_LOCK.replace(
+                'dependencies = [{ name = "soupsieve" }]',
+                '''dependencies = [{ name = "soupsieve", marker = "python_version >= '3.12'" }]''',
+            )),
+        ):
+            with self.subTest(label=label):
+                lock = _lock(content)
+                result = evaluate_uv_selected_root_reachability(
+                    _context(lock), declaration, lock_file=lock, workspace_project_file=_workspace_file(),
+                )
+                self.assertEqual(result.state, "unresolved")
+                self.assertEqual(result.reason, "uv_selected_root_workspace_scope_not_exhausted")
+                self.assertEqual(result.witness_path, ())
+
+    def test_workspace_members_share_the_already_used_traversal_budget(self) -> None:
+        project = replace(
+            _workspace_file(),
+            content='[tool.uv.workspace]\nmembers = ["packages/legacy", "packages/docs"]\n',
+        )
+        lock = _lock(_WORKSPACE_MEMBER_LOCK)
+        declaration = _declaration(
+            DependencyGroupSelector("docs"), package_scope="all_workspace_packages",
+        )
+
+        with patch("upgradepilot.dependency.uv_reachability._MAX_VISITED_STATES", 2):
+            result = evaluate_uv_selected_root_reachability(
+                _context(lock), declaration, lock_file=lock, workspace_project_file=project,
+            )
+        self.assertEqual(result.state, "reachable")
+        self.assertEqual(result.witness_path, ("beautifulsoup4", "soupsieve"))
+
+        first_member_without_path = _lock(
+            _WORKSPACE_MEMBER_LOCK.replace('dependencies = [{ name = "soupsieve" }]', ""),
+        )
+        unbounded = evaluate_uv_selected_root_reachability(
+            _context(first_member_without_path),
+            declaration,
+            lock_file=first_member_without_path,
+            workspace_project_file=project,
+        )
+        self.assertEqual(unbounded.witness_path, ("soupsieve",))
+        self.assertIn("'packages/legacy'", unbounded.detail)
+
+        with patch("upgradepilot.dependency.uv_reachability._MAX_VISITED_STATES", 2):
+            result = evaluate_uv_selected_root_reachability(
+                _context(first_member_without_path),
+                declaration,
+                lock_file=first_member_without_path,
+                workspace_project_file=project,
+            )
+        self.assertEqual(result.state, "unresolved")
+        self.assertEqual(result.witness_path, ())
 
     def test_project_root_binds_directly_to_matching_local_lock_package(self) -> None:
         lock_file = _lock(

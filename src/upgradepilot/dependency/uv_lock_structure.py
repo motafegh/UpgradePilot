@@ -82,13 +82,15 @@ class UvLockStructure:
 
     Record order is preserved in ``packages`` for source fidelity. ``by_name`` preserves every
     repeated record for a normalized package; it never treats list position as universal-lock
-    branch identity.
+    branch identity. ``workspace_members`` is available only when the manifest provides
+    unambiguous member names and the lock declares no selection conflicts.
     """
 
     schema_version: int
     revision: int
     packages: tuple[UvLockPackageRecord, ...]
     by_name: Mapping[str, tuple[UvLockPackageRecord, ...]]
+    workspace_members: frozenset[str] | None = None
 
 
 def parse_uv_lock_structure(content: str) -> UvLockStructure | UvLockStructureProblem:
@@ -152,7 +154,25 @@ def parse_uv_lock_structure(content: str) -> UvLockStructure | UvLockStructurePr
         revision=revision,
         packages=tuple(packages),
         by_name={name: tuple(records) for name, records in by_name.items()},
+        workspace_members=_workspace_member_names(document),
     )
+
+
+def _workspace_member_names(document: Mapping[str, object]) -> frozenset[str] | None:
+    manifest = document.get("manifest")
+    if not isinstance(manifest, dict) or "conflicts" in document:
+        return None
+
+    names = manifest.get("members")
+    if not isinstance(names, list):
+        return None
+
+    normalized: set[str] = set()
+    for name in names:
+        if not isinstance(name, str) or _DISTRIBUTION_NAME_PATTERN.fullmatch(name) is None:
+            return None
+        normalized.add(normalize_package_name(name))
+    return frozenset(normalized) if len(normalized) == len(names) else None
 
 
 def _parse_package_record(

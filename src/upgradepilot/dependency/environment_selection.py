@@ -101,7 +101,8 @@ class ProjectEnvironmentSelectionDeclaration:
 
     ``command_location`` is the canonical static occurrence identity and
     ``structural_context`` preserves the provider-established source structure needed by
-    later CI ordering. Neither proves execution or success.
+    later CI ordering. Workspace member selection also needs to know whether uv
+    arguments could hide additional selectors. These facts describe the command source.
     """
 
     manager: ProjectEnvironmentManager
@@ -112,6 +113,7 @@ class ProjectEnvironmentSelectionDeclaration:
     command_location: StaticCommandLocation | None = None
     structural_context: tuple[StaticCommandStructure, ...] = ()
     whole_step_relation: StaticCommandWholeStepRelation | None = None
+    has_dynamic_uv_arguments: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +152,7 @@ _UV_MATERIAL_NEGATIVE_OR_TARGETING_OPTIONS = frozenset(
     {
         "--no-extra",
         "--no-group",
+        "--no-dev",
         "--directory",
         "--package",
         "--no-project",
@@ -466,6 +469,17 @@ def _observe_uv_occurrence(
         unresolved,
     ) = _parse_uv_selection_args(args)
     material_flags = _uv_material_flags(args)
+    # The alias can cancel the explicit dev group used by workspace sync reachability.
+    if not (
+        operation == "sync"
+        and package_scope == "all_workspace_packages"
+        and any(
+            isinstance(selector, DependencyGroupSelector)
+            and selector.normalized_name == "dev"
+            for selector in selectors
+        )
+    ):
+        material_flags.discard("--no-dev")
 
     if parsing_incomplete:
         unresolved.append(
@@ -519,6 +533,7 @@ def _observe_uv_occurrence(
         command_location=StaticCommandLocation.from_occurrence(occurrence),
         structural_context=occurrence.structural_context,
         whole_step_relation=occurrence.whole_step_relation,
+        has_dynamic_uv_arguments=any(_literal_value(arg) is None for arg in args),
     )
 
     if not selectors:

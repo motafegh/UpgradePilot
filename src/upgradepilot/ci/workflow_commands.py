@@ -714,6 +714,7 @@ def _append_project_environment_consumptions(
                     context,
                     declaration,
                     lock_file=project_source.lock_file,
+                    workspace_project_file=project_source.project_file,
                 )
             else:
                 dependency_evidence = evaluate_project_source_environment_membership(

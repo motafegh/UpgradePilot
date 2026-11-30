@@ -19,10 +19,10 @@ proposition. It remains distinct from the shared structural parser so transition
 and selected-root reachability do not duplicate external lock-format admission.
 
 A positive result is existential: one unconditional selected-root witness is enough.
-``not_established`` is stronger and is returned only when every root represented by the
-modeled proposition was exhausted. In particular, an ``all_workspace_packages`` command
-with no witness from the currently bound lock package remains ``unresolved`` because R3/R4
-do not invent complete workspace-member discovery.
+For a named group in workspace-wide sync, the exact root manifest and lock can also
+establish a witness through a declared member. A missing workspace-wide witness
+remains ``unresolved``. Only the bound-project scope can exhaust its represented roots
+and return ``not_established``.
 
 R4 also preserves a diagnostic conditional candidate when a deterministic structural path
 to the changed package exists but one or more marker/resolution conditions are unevaluated.
@@ -34,9 +34,10 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections import deque
+import tomllib
+from collections import defaultdict, deque
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from packaging.utils import canonicalize_name
@@ -47,6 +48,7 @@ from ..github.repository import (
     UnavailableRepositoryFile,
 )
 from ..package_identity import normalize_package_name
+from ..repository_path import repository_relative_parts
 from .environment import UvLockDependencyContext
 from .environment_selection import (
     AllDependencyGroupsSelector,
@@ -111,8 +113,9 @@ class _ReachabilityPackage:
 
 @dataclass(frozen=True, slots=True)
 class _ReachabilityLock:
-    packages: tuple[_ReachabilityPackage, ...]
     by_name: Mapping[str, tuple[_ReachabilityPackage, ...]]
+    local_packages_by_path: Mapping[str, tuple[_ReachabilityPackage, ...]]
+    workspace_members: frozenset[str] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +171,13 @@ class _ConditionalCandidate:
     unresolved_conditions: tuple[str, ...]
 
 
+@dataclass(slots=True)
+class _TraversalBudget:
+    """Share visits across the bound project and every attempted member."""
+
+    remaining_visits: int
+
+
 # ---------------------------------------------------------------------------
 # Reachability-specific projection of admitted lock records
 # ---------------------------------------------------------------------------
@@ -181,18 +191,23 @@ def _build_reachability_lock(structure: UvLockStructure) -> _ReachabilityLock | 
     needed by explicit-root reachability.
     """
 
-    packages: list[_ReachabilityPackage] = []
-    by_name: dict[str, list[_ReachabilityPackage]] = {}
+    by_name: dict[str, list[_ReachabilityPackage]] = defaultdict(list)
+    local_packages_by_path: dict[str, list[_ReachabilityPackage]] = defaultdict(list)
     for record in structure.packages:
         parsed = _parse_reachability_package(record)
         if isinstance(parsed, str):
             return parsed
-        packages.append(parsed)
-        by_name.setdefault(record.normalized_package, []).append(parsed)
+        by_name[record.normalized_package].append(parsed)
+        path = _workspace_source_path(record.source)
+        if path is not None:
+            local_packages_by_path[path].append(parsed)
 
     return _ReachabilityLock(
-        packages=tuple(packages),
         by_name={name: tuple(records) for name, records in by_name.items()},
+        local_packages_by_path={
+            path: tuple(records) for path, records in local_packages_by_path.items()
+        },
+        workspace_members=structure.workspace_members,
     )
 
 
@@ -314,14 +329,14 @@ def evaluate_uv_selected_root_reachability(
     declaration: ProjectEnvironmentSelectionDeclaration,
     *,
     lock_file: RepositoryFileEvidence,
+    workspace_project_file: RepositoryTextFile | None = None,
 ) -> UvSelectedRootReachability:
     """Evaluate explicit uv group/extra roots against one admitted exact universal lock.
 
-    ``pyproject.toml`` content is intentionally not an input to this proposition. The
-    declaration already owns the selected project root and selectors, while the admitted
-    lock materializes the local package source, selected optional/dev roots, and graph.
-    Project-source environment evidence and project/lock currentness remain separate
-    responsibilities.
+    The declaration binds the current project. Its explicit roots come from the lock.
+    The optional exact workspace manifest can establish scope for a positive member
+    witness. Group roots and edges still come from the lock, with lock currentness and
+    runtime installation left open.
     """
 
     lock_path = lock_file.path
@@ -379,12 +394,37 @@ def evaluate_uv_selected_root_reachability(
             detail=bound_package,
         )
 
+    budget = _TraversalBudget(_MAX_VISITED_STATES)
+    bound_result = _evaluate_bound_roots(
+        context, declaration, lock_path, lock, bound_package, budget,
+    )
+    if (
+        bound_result.state != "unresolved"
+        or budget.remaining_visits == 0
+        or bound_result.reason == "uv_selected_root_traversal_bound_exceeded"
+        or workspace_project_file is None
+    ):
+        return bound_result
+    member_result = _evaluate_workspace_member_group(
+        context, declaration, lock_path, lock, workspace_project_file, budget,
+    )
+    return member_result if member_result is not None else bound_result
+
+
+def _evaluate_bound_roots(
+    context: UvLockDependencyContext,
+    declaration: ProjectEnvironmentSelectionDeclaration,
+    lock_path: str,
+    lock: _ReachabilityLock,
+    bound_package: _ReachabilityPackage,
+    budget: _TraversalBudget,
+) -> UvSelectedRootReachability:
     roots = _selected_lock_roots(bound_package, declaration.selectors)
     if isinstance(roots, str):
         return _result(
             context,
             declaration,
-            lock_path=lock_file.path,
+            lock_path=lock_path,
             state="unresolved",
             reason="uv_selected_root_selection_unresolved",
             detail=roots,
@@ -393,7 +433,7 @@ def evaluate_uv_selected_root_reachability(
         return _result(
             context,
             declaration,
-            lock_path=lock_file.path,
+            lock_path=lock_path,
             state="unresolved",
             reason="uv_selected_root_no_explicit_roots",
             detail=(
@@ -402,14 +442,122 @@ def evaluate_uv_selected_root_reachability(
             ),
         )
 
-    bound_conditions = _package_resolution_conditions(bound_package)
     return _traverse_selected_roots(
         context,
         declaration,
-        lock_path=lock_file.path,
+        lock_path=lock_path,
         lock=lock,
         roots=roots,
-        initial_conditions=bound_conditions,
+        initial_conditions=_package_resolution_conditions(bound_package),
+        budget=budget,
+    )
+
+
+def _evaluate_workspace_member_group(
+    context: UvLockDependencyContext,
+    declaration: ProjectEnvironmentSelectionDeclaration,
+    lock_path: str,
+    lock: _ReachabilityLock,
+    project_file: RepositoryTextFile,
+    budget: _TraversalBudget,
+) -> UvSelectedRootReachability | None:
+    """Find one positive path from a named group in a corroborated literal member."""
+
+    workspace_root = posixpath.dirname(lock_path)
+    if (
+        declaration.operation != "sync"
+        or declaration.package_scope != "all_workspace_packages"
+        or declaration.project_root != (workspace_root or None)
+        or declaration.has_dynamic_uv_arguments
+        or not lock.workspace_members
+        or (project_file.repository, project_file.revision, project_file.path)
+        != (context.repository, context.revision, posixpath.join(workspace_root, "pyproject.toml"))
+    ):
+        return None
+
+    group_selectors = tuple(
+        selector for selector in declaration.selectors
+        if isinstance(selector, (DependencyGroupSelector, AllDependencyGroupsSelector))
+    )
+    if len(group_selectors) != 1:
+        return None
+    group = group_selectors[0]
+    if not isinstance(group, DependencyGroupSelector) or group.mode != "include":
+        return None
+
+    for member_path in _literal_workspace_member_paths(project_file.content):
+        if budget.remaining_visits == 0:
+            break
+        matches = lock.local_packages_by_path.get(member_path, ())
+        if len(matches) != 1:
+            continue
+        member = matches[0]
+        if (
+            member.normalized_package not in lock.workspace_members
+            or member.record.source not in ({"editable": member_path}, {"virtual": member_path})
+        ):
+            continue
+        roots = member.dev_dependencies.get(group.normalized_name)
+        if not roots:
+            continue
+
+        witness = _traverse_selected_roots(
+            context,
+            declaration,
+            lock_path=lock_path,
+            lock=lock,
+            roots=roots,
+            initial_conditions=_package_resolution_conditions(member),
+            budget=budget,
+        )
+        if witness.state == "reachable":
+            member_root = posixpath.join(workspace_root, member_path)
+            return replace(
+                witness,
+                reason="uv_declared_workspace_member_group_reachability",
+                detail=(
+                    f"The declared workspace member {member_root!r} in {project_file.path!r} "
+                    f"has a path from group {group.name!r} to the changed dependency in "
+                    f"{lock_path!r}."
+                ),
+            )
+    return None
+
+
+def _literal_workspace_member_paths(content: str) -> tuple[str, ...]:
+    """Read workspace paths only when includes and exclusions are directory literals."""
+
+    try:
+        document = tomllib.loads(content)
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return ()
+
+    tool = document.get("tool")
+    uv = tool.get("uv") if isinstance(tool, dict) else None
+    if not isinstance(uv, dict) or "conflicts" in uv:
+        return ()
+    workspace = uv.get("workspace")
+    if not isinstance(workspace, dict):
+        return ()
+
+    members = workspace.get("members")
+    excludes = workspace.get("exclude", [])
+    if not isinstance(members, list) or not isinstance(excludes, list):
+        return ()
+    if not all(_is_literal_member_path(path) for path in (*members, *excludes)):
+        return ()
+    member_set = set(members)
+    if len(member_set) != len(members):
+        return ()
+    return tuple(sorted(member_set.difference(excludes)))
+
+
+def _is_literal_member_path(path: object) -> bool:
+    return (
+        isinstance(path, str)
+        and path == path.strip()
+        and repository_relative_parts(path) is not None
+        and all(char.isprintable() and char not in "*?[]{}:" for char in path)
     )
 
 
@@ -467,11 +615,7 @@ def _bind_selected_project_root(
         return "The selected project root is outside the uv.lock workspace root."
 
     expected_source = _normalize_source_path(relative)
-    matches = tuple(
-        package
-        for package in lock.packages
-        if _workspace_source_path(package.record.source) == expected_source
-    )
+    matches = lock.local_packages_by_path.get(expected_source, ())
     if len(matches) != 1:
         return (
             "The exact uv.lock did not identify exactly one local workspace package matching "
@@ -540,6 +684,7 @@ def _traverse_selected_roots(
     lock: _ReachabilityLock,
     roots: tuple[_ReachabilityEdge, ...],
     initial_conditions: tuple[str, ...],
+    budget: _TraversalBudget,
 ) -> UvSelectedRootReachability:
     """Traverse unconditional and conditional structural paths without conflating proof.
 
@@ -609,8 +754,7 @@ def _traverse_selected_roots(
         )
         if state_key in visited:
             continue
-        visited.add(state_key)
-        if len(visited) > _MAX_VISITED_STATES or len(state.path) > _MAX_PATH_DEPTH:
+        if budget.remaining_visits == 0 or len(state.path) > _MAX_PATH_DEPTH:
             return _result(
                 context,
                 declaration,
@@ -620,6 +764,8 @@ def _traverse_selected_roots(
                 detail="The bounded uv selected-root traversal exceeded its safety limit.",
                 conditional_candidate=conditional_candidate,
             )
+        visited.add(state_key)
+        budget.remaining_visits -= 1
 
         outgoing = list(state.package.dependencies)
         for extra in state.activated_extras:

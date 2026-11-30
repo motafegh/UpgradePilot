@@ -5,11 +5,16 @@ from __future__ import annotations
 import unittest
 
 from upgradepilot.ci.consumption import StaticDependencyConsumptionEvidence
-from upgradepilot.ci.workflow_commands import inspect_workflow_dependency_evidence
+from upgradepilot.ci.workflow_commands import (
+    WorkflowProjectEnvironmentSource,
+    derive_project_environment_consumptions,
+    inspect_workflow_dependency_evidence,
+)
 from upgradepilot.dependency.change import DependencyChangeSourceEvidence
 from upgradepilot.dependency.environment import (
     ConstraintsFileDependencyContext,
     RequirementsFileDependencyContext,
+    UvLockDependencyContext,
 )
 from upgradepilot.github.repository import RepositoryTextFile
 
@@ -58,6 +63,72 @@ def _constraints_context():
 
 
 class WorkflowDependencyEvidenceTests(unittest.TestCase):
+    def test_uv_member_witness_preserves_exact_command_and_respects_selectors(self) -> None:
+        lock = RepositoryTextFile(
+            repository="example/project",
+            path="uv.lock",
+            revision=_HEAD_SHA,
+            content='''version = 1
+revision = 3
+[manifest]
+members = ["demo", "docs"]
+[[package]]
+name = "demo"
+source = { editable = "." }
+[[package]]
+name = "docs"
+source = { editable = "packages/docs" }
+[package.dev-dependencies]
+dev = [{ name = "soupsieve" }]
+[[package]]
+name = "soupsieve"
+version = "2.8.4"
+source = { registry = "https://pypi.org/simple" }
+''',
+        )
+        project = RepositoryTextFile(
+            repository=lock.repository,
+            path="pyproject.toml",
+            revision=_HEAD_SHA,
+            content='[tool.uv.workspace]\nmembers = ["packages/docs"]\n',
+        )
+        context = UvLockDependencyContext(
+            repository=lock.repository,
+            revision=_HEAD_SHA,
+            normalized_package="soupsieve",
+            source_evidence=DependencyChangeSourceEvidence(
+                path=lock.path,
+                file_format="uv_lock",
+                extraction_method="exact_base_head_files",
+            ),
+        )
+        sources = (WorkflowProjectEnvironmentSource(context, project, lock),)
+        command = "uv sync --all-packages --group DEV --all-extras"
+
+        for suffix in ("", " --no-dev", " --no-group dev", " $UV_SYNC_FLAGS"):
+            with self.subTest(suffix=suffix):
+                run = command + suffix
+                workflow = _source(f"""jobs:
+  docs:
+    steps:
+      - uses: {_CHECKOUT}
+      - run: {run}
+""")
+                consumption, = derive_project_environment_consumptions(
+                    workflow, sources=sources, normalized_package="soupsieve",
+                )
+                if suffix:
+                    self.assertEqual(consumption.state, "unresolved")
+                    self.assertEqual(consumption.witness_path, ())
+                else:
+                    self.assertEqual(consumption.state, "supported")
+                    self.assertEqual(consumption.witness_path, ("soupsieve",))
+                    self.assertEqual(consumption.command, command)
+                    self.assertIsNotNone(consumption.command_location)
+                    self.assertIn("'packages/docs'", consumption.detail)
+                    self.assertIn("group 'DEV'", consumption.detail)
+                    self.assertIn("'uv.lock'", consumption.detail)
+
     def test_requirements_consumption_and_direct_invocation_are_separate_items(self) -> None:
         workflow = f"""jobs:
   unit:

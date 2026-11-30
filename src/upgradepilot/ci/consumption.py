@@ -159,14 +159,19 @@ def _compose_uv_reachability_consumption(
     uv_common = {"source_path": reachability.lock_file_path, **common}
 
     if reachability.state == "reachable":
-        return StaticDependencyConsumptionEvidence(
-            state="supported",
-            reason="selected_uv_roots_reach_changed_dependency",
-            detail=(
+        detail = (
+            reachability.detail + " Runtime execution and success remain unverified."
+            if reachability.reason == "uv_declared_workspace_member_group_reachability"
+            else (
                 "Dependency-owned exact-lock evidence establishes an unconditional path "
                 "from one explicit root selected by this static uv declaration to the "
                 "changed dependency. Runtime execution and success are not established."
-            ),
+            )
+        )
+        return StaticDependencyConsumptionEvidence(
+            state="supported",
+            reason="selected_uv_roots_reach_changed_dependency",
+            detail=detail,
             reachability_kind=reachability.reachability_kind,
             witness_path=reachability.witness_path,
             **uv_common,
