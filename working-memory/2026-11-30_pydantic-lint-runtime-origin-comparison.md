@@ -1,0 +1,36 @@
+# Pinned Pydantic lint runtime origin comparison
+
+November 30, 2026. Continue from the [installed workspace-member build](2026-11-30_uv-workspace-member-group-reachability-build.md). Ali's doing-only direction keeps ownership exercises in the parallel track. This comparison asks whether the exact workflow and captured attempt can distinguish the source of Lint 3.12 without additional acquisition. The ordinary behavior was reproduced with the installed build at `cff46ea4`. The alternatives ran in a temporary diagnostic around the installed matcher. No target code or workflow was executed.
+
+## Why the installed matcher withholds the link
+
+Pydantic PR #14439 has head `374377a6bc22a062469dc13fa8b2ef77f32bad83`. Main CI run `46273886693`, attempt 2, reports job `141387422157` as Lint 3.12 and step 4, Install dependencies, as successful. The workflow's `lint` variant at expansion slot 1 has an exact specialized name and corresponding ordered source steps 0–3. They match reported steps 2–5 when considered together. The current matcher still has to rule out all competing origins and runtime rows. [Exact lint declaration](https://github.com/pydantic/pydantic/blob/374377a6bc22a062469dc13fa8b2ef77f32bad83/.github/workflows/ci.yml#L20-L47) · [Captured attempt](https://github.com/pydantic/pydantic/actions/runs/46273886693/attempts/2) · [Lint 3.12](https://github.com/pydantic/pydantic/actions/runs/46273886693/job/141387422157)
+
+- Two incomplete definitions, `core-build-pgo` and `core-test-builds-os`, use object-valued axes. Neither has a fully literal job name, so the matcher treats each as possibly producing this row.
+- Nineteen expanded `core-build` contexts also have unresolved display names. Their source strings start with a fixed `core / Build on` prefix before their expression fields.
+- `coverage-combine` has no explicit job name. Its only unresolved step display identity is an unnamed `run` with an expression in the script. The existing matcher leaves open whether the unresolved step can account for a foreign observed step name. Its own reported row `141389043125` includes that generated display as step 9, beginning with the runner's `Run` prefix. [Coverage declaration](https://github.com/pydantic/pydantic/blob/374377a6bc22a062469dc13fa8b2ef77f32bad83/.github/workflows/ci.yml#L1000-L1041) · [Reported coverage job](https://github.com/pydantic/pydantic/actions/runs/46273886693/job/141389043125)
+
+## Exact attempt comparison
+
+Both alternatives require an existing fully specialized job name and a matching explicitly named run step. They use partial information only to exclude competitors. Exact step order, duplicate name and ID handling, unresolved reusable workflows and reciprocal uniqueness still use the installed matcher. The diagnostic does not infer an exact name from a prefix or use the raw job key as a default display name.
+
+The first alternative compares a fixed literal job-name prefix against the reported name, leaving overlapping or unavailable prefixes possible. The second examines an otherwise possible origin whose unknown steps are all unnamed run steps with a literal script beginning. It checks whether any of those can explain a known ordinary explicit step label such as Install dependencies. The observed GitHub Runner version's source formats generated script-step names with a run prefix. The source also contains a compatibility path that accepts a server-provided display name. GitHub's public template reader preserves literals around expressions, and its docs describe explicit job names. The link from that interpolation behavior to every hosted API job title remains an inference from the documented model and captured cases. The probe restricts names and leaves labels with redaction or unsupported structure out of the exclusion. [Runner 2.338.2 display-name generation](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ActionRunner.cs#L329-L428) · [Runner compatibility branch](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ActionRunner.cs#L39-L49) · [Template reader](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTObjectTemplating/ObjectTemplating/TemplateReader.cs#L545-L568) · [GitHub job names](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs#setting-a-name-for-a-job)
+
+| Offline matcher | Lint 3.12 | Main CI associations |
+| --- | --- | --- |
+| Installed baseline | Unassigned. Two unexpanded sources and 21 expanded candidates remain. | 0 of 63 |
+| Fixed job-name prefixes only | Unassigned. The declared lint variant and `coverage-combine` remain. | 0 of 63 |
+| Unnamed run-step exclusion only | Unassigned. All core build competitors remain. | 0 of 63 |
+| Both exclusions | Associated with job `141387422157`, with ordered reported step witnesses `2, 3, 4, 5`. | 41 of 63 |
+
+The target stayed unresolved after removing its distinguishing step, renaming the reported row, duplicating the row under a new ID, repeating the original ID, scrambling step order, giving an incomplete sibling a compatible name prefix, adding an explicit dynamic name to the coverage step, or adding a reusable workflow origin. CodSpeed and Third Party Integration reproduced regular correlation results. The frozen MapProxy result matched byte-level inputs and all eight native associations in the before/after comparison. All 25 existing runtime-correlation tests passed with the diagnostic installed around the scoped matcher.
+
+## Downstream result and disposition
+
+The patched installed CLI used all 20 ordered recorded GETs and verified every retained response body digest. Main and aggregate CI reached `supported_runtime_correlated`. The saved report reopened offline with the lint association. The full CI coverage value round-tripped through native codec v6. The exact PR revisions, external evidence and `abstain` action were preserved. Runtime dependency state remains `no_admitted_candidate`. Installation in the two selected historical logs has its separate evidence. [Prior installation trace](2026-11-30_pydantic-filelock-ci-consumption-trace.md)
+
+The combined comparison supplies a plausible direction for source-defined exclusion. The 41 associations are diagnostic outcomes. The trace independently verifies the selected Lint 3.12 link and does not adjudicate every newly associated job. Before adopting a product rule, qualify the hosted display contract and how the elimination evidence would be retained, including overlap, formatting, runner/server fallback cases and an independent positive contrast. Preserve the ADR's reciprocal-match requirement and existing runtime/action proof boundaries. This increment records the result and continuation. [Scoped association ADR](../docs/architecture/ADR-0014-literal-matrix-specialization-and-scoped-ci-evidence.md#5-prefer-source-defined-identity-witnesses-over-guessed-default-job-names)
+
+Baseline replay SHA-256 `047b1866f8935238c841ad4140b7d88ed452132e35bc54624492537f846d09a5`. Comparison report SHA-256 `87e5a77644b4fa7c1f82d305838d3acc186a553031d417adc9a7f22fe4e89276`. The temporary scripts and reports on this host are under `/var/tmp/upgradepilot-pydantic-job-origin.IzcCNhCl`.
+
+`UP-SKILL:upgradepilot-repository-audit` · `UP-SKILL:upgradepilot-working-memory`
