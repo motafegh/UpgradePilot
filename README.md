@@ -16,6 +16,8 @@ It is decision support—not an automatic merge bot, generic vulnerability scann
 
 UpgradePilot investigates a real public dependency-update pull request using exact repository/PR identity plus bounded GitHub, CI, PyPI, upstream, repository, target-environment, and command-derived runtime dependency-state evidence. The CLI produces a traceable report that can include artifact serviceability, selected target environments, and dependency-command evidence in supported ordinary and literal matrix jobs. It preserves `missing`, `unresolved`, `unsupported`, and conflicting evidence as explicit results.
 
+The [engineering pilot handoff](docs/ENGINEERING_PILOT.md) provides two reproducible demonstrations, an implemented source map and the supported claims.
+
 The project is intentionally different from generic dependency automation or generic AI code review. Dependabot/Renovate can create and manage update PRs, while coding/review agents can propose or review changes; UpgradePilot focuses on the narrower decision problem of **what the available dependency-specific evidence actually establishes for this repository and where the evidence is still insufficient**.
 
 A short inspectable flow is:
@@ -58,11 +60,11 @@ Use a Python 3.12+ executable explicitly if your `python3` is older. If you alre
 The installed entry points are equivalent:
 
 ```text
-upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--save-report PATH]
+upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
 upgradepilot --open-report PATH
 upgradepilot --open-report PATH --show-source SOURCE_ID
 upgradepilot --open-report PATH --show-facts SOURCE_ID
-python -m upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--save-report PATH]
+python -m upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
 python -m upgradepilot --open-report PATH
 ```
 
@@ -74,16 +76,18 @@ The [AV-Tracer walkthrough](examples/av-tracer/README.md#open-offline) uses the 
 
 ### Try the ordinary pilot from checkout
 
-After installing, run this public FalkorDB case in a fresh directory. This live anonymous run depends on GitHub and PyPI availability. The verified observation used the SHA pair below and reached the artifact and CI evidence without a local model. Check the printed revisions before comparing outcomes. A different revision is a new case.
+After installing, run this public FalkorDB case in a fresh directory. The revision flags require the verified base and head before UpgradePilot gathers changed files or CI and package evidence. A mismatch stops the run with exit 4. The live anonymous run depends on GitHub and PyPI availability. The verified case reached the artifact and CI evidence without a local model.
 
 ```bash
 run_dir=$(mktemp -d)
 timeout --kill-after=5s 120s upgradepilot FalkorDB/migrate-neo4j-falkordb 29 \
+  --expected-base 5033cecb19be9dd9393695a41b90c212a70943dd \
+  --expected-head 1f114dc971b29d6b93177c1bf8144078b2b7bb47 \
   --github-auth anonymous --save-report "$run_dir/report.json" &&
   upgradepilot --open-report "$run_dir/report.json"
 ```
 
-The verified base was `5033cecb19be9dd9393695a41b90c212a70943dd` and the head was `1f114dc971b29d6b93177c1bf8144078b2b7bb47`. The report showed pandas 2.2.3 → 3.1.1, failed Python setup and skipped installation in the captured job, plus the independent metadata exclusion of Python 3.9. The recorded action was `abstain`. Use the IDs in your report’s evidence references. In the verified run these commands recovered the job and both exact release inventories. [Qualification and limits](working-memory/2026-11-30_clean-checkout-ordinary-qualification.md)
+The report showed pandas 2.2.3 → 3.1.1, failed Python setup and skipped installation in the captured job, plus the independent metadata exclusion of Python 3.9. The recorded action was `abstain`. Use the IDs in your report’s evidence references. In the verified run these commands recovered the job and both exact release inventories. [Qualification and limits](working-memory/2026-11-30_engineering-pilot-handoff.md#ordinary-revision-guard-delivery)
 
 ```bash
 upgradepilot --open-report "$run_dir/report.json" --show-facts source-4
@@ -129,6 +133,8 @@ upgradepilot pydantic/pydantic 13432 --github-auth token-env
 ```
 
 The explicit mode rejects a missing or empty token before acquisition. In either mode, GitHub must confirm the requested base repository is public before UpgradePilot retains the PR description or requests changed files. Keep tokens out of command arguments, history, and shared logs. Public API rate limits and network failures can still prevent acquisition.
+
+For revision-specific investigations, supply either or both of `--expected-base` and `--expected-head` using full 40- or 64-character Git object IDs. Omit them to investigate the currently observed revisions. UpgradePilot also rechecks PR identity after fetching changed files to catch observable movement during acquisition.
 
 ### Save and reopen a report
 
@@ -220,7 +226,7 @@ A retained error excerpt can support an exact-job observation. Loaded-module ide
 | Python version or `venv` error | Check the interpreter is 3.12+ and that its virtual-environment support is installed |
 | Exit 2 / `Input rejected` / argument usage | Use `owner/repository` and a positive integer PR number; explicit `--github-auth token-env` also requires `GITHUB_TOKEN` |
 | Exit 3 / `Acquisition failed` | Inspect the printed reason and HTTP status, if present; distinguish authentication, rate limits and transport from missing evidence |
-| Exit 4 / `GitHub response could not establish the required evidence` | The returned response did not establish the required contract; retain the reported detail for diagnosis |
+| Exit 4 / `GitHub response could not establish the required evidence` | Inspect the detail. For a revision mismatch, verify the current PR identity before selecting a new investigation. Observable revision drift and other invalid response evidence also use this exit. |
 | Exit 5 / `Report save failed` | The report could not be saved as requested; inspect the destination and failure detail. Existing files are protected |
 | Exit 6 / `Saved report rejected` | The file is unreadable, unsupported, malformed or inconsistent; no new investigation was performed |
 | Exit 7 / `Source unavailable` | The source ID is absent or the requested original text or selected facts view is unavailable. Use the source inventory to check its kind and retention. |
