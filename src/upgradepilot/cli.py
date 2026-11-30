@@ -24,6 +24,7 @@ from .caller_signature_delivery import (
 from .github.api import GitHubAcquisitionError, GitHubResponseError
 from .github.identity import UpgradePilotInputError, validate_commit_sha
 from .investigation import investigate_public_pull_request
+from .investigation_inputs import PullRequestRevisionMismatch
 from .report import (
     ReportFact, ReportSource, ReportSourceUnavailable, render_investigation_report,
     render_original_source, render_report_facts, render_report_source,
@@ -93,9 +94,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ci-job-id", type=int, metavar="JOB_ID",
                         help="Exact selected failed CI job (combined profile only).")
     parser.add_argument("--expected-base", type=validate_commit_sha, metavar="COMMIT_SHA",
-                        help="Require this immutable PR base (live caller-signature profile only).")
+                        help="Require this immutable PR base during live investigation.")
     parser.add_argument("--expected-head", type=validate_commit_sha, metavar="COMMIT_SHA",
-                        help="Require this immutable PR head (live caller-signature profile only).")
+                        help="Require this immutable PR head during live investigation.")
     parser.add_argument("--source-github-requests", type=int, metavar="COUNT",
                         help="Set the bounded GitHub request allowance for a live caller-signature run.")
     parser.add_argument("--sample-python-workflow", metavar="PATH",
@@ -150,11 +151,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif any(v is not None for v in ci_coordinates):
         parser.error("--ci-run-id/--ci-run-attempt/--ci-job-id require caller-signature-ci.")
     if (args.expected_base is not None or args.expected_head is not None) and (
-        args.evidence_profile not in {"caller-signature", "caller-signature-ci"}
-        or args.open_report is not None
-        or args.open_workspace is not None
+        args.open_report is not None or args.open_workspace is not None
     ):
-        parser.error("--expected-base/--expected-head require a live caller-signature investigation")
+        parser.error("--expected-base/--expected-head require a live investigation")
     if args.source_github_requests is not None and (
         args.evidence_profile not in {"caller-signature", "caller-signature-ci"} or args.open_report is not None or args.open_workspace is not None
     ):
@@ -222,6 +221,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.repository,
             args.pull_number,
             token=token,
+            expected_base=args.expected_base,
+            expected_head=args.expected_head,
         )
     except UpgradePilotInputError as exc:
         print(f"Input rejected: {exc}")
@@ -233,7 +234,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if exc.status_code is not None:
             print(f"HTTP status: {exc.status_code}")
         return 3
-    except GitHubResponseError as exc:
+    except (GitHubResponseError, PullRequestRevisionMismatch) as exc:
         print("GitHub response could not establish the required evidence.")
         print(f"Detail: {exc}")
         return 4

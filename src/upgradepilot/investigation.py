@@ -192,6 +192,8 @@ def investigate_public_pull_request(
     pull_number: int,
     *,
     token: str | None = None,
+    expected_base: str | None = None,
+    expected_head: str | None = None,
     pull_client: GitHubPullRequestClient | None = None,
     actions_client: GitHubActionsClient | None = None,
     repository_client: GitHubRepositoryClient | None = None,
@@ -206,6 +208,7 @@ def investigate_public_pull_request(
 ) -> PublicPullRequestInvestigation:
     """Run the current evidence graph without presentation or exit-policy logic.
 
+    Optional revision guards stop at the first PR observation before further acquisition.
     Native owners run once. A generic synchronous Workspace host publishes coherent native
     progress and selected-capability lifecycle; supply a host with a schema-2 store for
     durable publication. Default publication is volatile and chooses no filesystem location.
@@ -234,7 +237,8 @@ def investigate_public_pull_request(
     support_drop_evaluator = support_drop_evaluator or evaluate_support_drop_runtime
 
     acquired_inputs = acquire_dependency_inputs(
-        repository, pull_number, pull_client, repository_client
+        repository, pull_number, pull_client, repository_client,
+        expected_base=expected_base, expected_head=expected_head,
     )
     pull_request = acquired_inputs.identity
     changed_files = acquired_inputs.changed_files

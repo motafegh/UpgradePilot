@@ -648,7 +648,7 @@ class CallerSignatureDeliveryTests(unittest.TestCase):
                 for value in ("main", "a"*39, "a"*41, "a"*63, "g"*40, " " + "a"*40, "a"*40 + "\n")
             ]
             cases += [
-                ["owner/target", "1", "--github-auth", "token-env", flag, "a"*40],
+                ["owner/target", "1", "--github-auth", "token-env", flag, "main"],
                 ["--open-report", "missing.json", flag, "a"*40],
                 ["--open-workspace", "missing", "--revision", "x", flag, "a"*40],
                 ["--open-report", "missing.json", "--evidence-profile", "caller-signature", flag, "a"*40],

@@ -57,6 +57,13 @@ class PreparedCIEvidence:
     runtime: RuntimeDependencyStateResult
 
 
+class PullRequestRevisionMismatch(ValueError):
+    """The first PR observation disagrees with a requested immutable revision."""
+
+    # Preserve the existing source-profile delivery reason.
+    reason = "ValueError"
+
+
 def acquire_dependency_inputs(
     repository: str,
     pull_number: int,
@@ -71,7 +78,7 @@ def acquire_dependency_inputs(
     if (expected_base is not None and identity.base_sha != expected_base) or (
         expected_head is not None and identity.head_sha != expected_head
     ):
-        raise ValueError("Pull request differs from the frozen base/head.")
+        raise PullRequestRevisionMismatch("Pull request differs from the frozen base/head.")
     changed = pull_client.get_changed_files(identity)
     analysis = analyze_dependency_change(identity, changed, repository_client)
     if isinstance(analysis, DependencyChangeAnalysis):

@@ -12,6 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from packaging.tags import Tag
+from test_github_client import _changed_file as github_changed_file
+from test_github_client import _identity as github_identity
+from test_github_client import _pull_request_payload, _response
 
 from upgradepilot.ci.dependency_exercise import DependencyCICoverageResult
 from upgradepilot.ci.dependency_state import RuntimeDependencyStateResult
@@ -285,6 +288,54 @@ class CLITests(unittest.TestCase):
                     ["example/project", "7", "--save-report", str(path)]
                 )
             self.assertEqual(status, 3)
+            self.assertFalse(path.exists())
+            self.assertNotIn("Maintainer action:", output)
+
+    def test_ordinary_revision_guard_refuses_before_changed_files(self):
+        identity = github_identity(changed_files=1)
+        for flag in ("--expected-base", "--expected-head"):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "report.json"
+                with patch(
+                    "upgradepilot.github.api.GitHubPublicSession.get",
+                    return_value=_response(_pull_request_payload(identity)),
+                ) as get, patch("socket.socket.connect", side_effect=AssertionError("unexpected network")):
+                    code, output = _run([
+                        identity.repository, str(identity.number), flag, "f" * 40,
+                        "--save-report", str(path),
+                    ])
+                self.assertEqual(code, 4, output)
+                self.assertIn("differs from the frozen base/head", output)
+                get.assert_called_once()
+                self.assertTrue(get.call_args.args[0].endswith(f"/pulls/{identity.number}"))
+                self.assertFalse(path.exists())
+                self.assertNotIn("Maintainer action:", output)
+
+    def test_matching_ordinary_revision_guards_still_require_a_stable_reread(self):
+        identity = github_identity(changed_files=1)
+        moved = replace(identity, head_sha="f" * 40)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            with patch(
+                "upgradepilot.github.api.GitHubPublicSession.get",
+                side_effect=[
+                    _response(_pull_request_payload(identity)),
+                    _response([github_changed_file(1)]),
+                    _response(_pull_request_payload(moved)),
+                ],
+            ) as get, patch("socket.socket.connect", side_effect=AssertionError("unexpected network")):
+                code, output = _run([
+                    identity.repository, str(identity.number),
+                    "--expected-base", identity.base_sha.upper(),
+                    "--expected-head", identity.head_sha,
+                    "--save-report", str(path),
+                ])
+            self.assertEqual(code, 4, output)
+            self.assertIn("identity changed while acquiring changed-file evidence", output)
+            pr_url = f"https://api.github.com/repos/{identity.repository}/pulls/{identity.number}"
+            self.assertEqual([call.args[0] for call in get.call_args_list], [
+                pr_url, f"{pr_url}/files", pr_url,
+            ])
             self.assertFalse(path.exists())
             self.assertNotIn("Maintainer action:", output)
 
