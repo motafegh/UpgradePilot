@@ -93,7 +93,9 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def _check_json_resources(payload: bytes) -> None:
+def _check_json_resources(
+    payload: bytes, *, structural_token_limit: int | None = None,
+) -> None:
     """Bound byte size, nesting and width before constructing a JSON object graph.
 
     This scan is not another JSON parser. The standard parser still owns syntax and UTF-8
@@ -107,6 +109,8 @@ def _check_json_resources(payload: bytes) -> None:
 
     if len(payload) > MAX_NATIVE_JSON_BYTES:
         raise refuse(f"Native JSON exceeds {MAX_NATIVE_JSON_BYTES} bytes.")
+    if structural_token_limit is None:
+        structural_token_limit = MAX_NATIVE_JSON_STRUCTURAL_TOKENS
     depth = tokens = 0
     quoted = escaped = False
     for byte in payload:
@@ -128,14 +132,15 @@ def _check_json_resources(payload: bytes) -> None:
             depth -= 1
         if byte in (123, 91, 125, 93, 44, 58):
             tokens += 1
-            if tokens > MAX_NATIVE_JSON_STRUCTURAL_TOKENS:
+            if tokens > structural_token_limit:
                 raise refuse(
-                    "Native JSON exceeds "
-                    f"{MAX_NATIVE_JSON_STRUCTURAL_TOKENS} structural tokens."
+                    f"Native JSON exceeds {structural_token_limit} structural tokens."
                 )
 
 
-def parse_json(payload: bytes) -> object:
+def parse_json(
+    payload: bytes, *, structural_token_limit: int | None = None,
+) -> object:
     """Bound allocations first, then reject ambiguous/non-finite/unreadable JSON."""
 
     def reject_constant(value: str) -> object:
@@ -143,7 +148,7 @@ def parse_json(payload: bytes) -> object:
 
     if type(payload) is not bytes:
         raise _invalid("Encoded material must be immutable bytes.")
-    _check_json_resources(payload)
+    _check_json_resources(payload, structural_token_limit=structural_token_limit)
     try:
         return json.loads(
             payload.decode("utf-8"),
@@ -156,7 +161,9 @@ def parse_json(payload: bytes) -> object:
         raise _invalid("Unreadable or excessively nested JSON material.") from error
 
 
-def json_bytes(value: object) -> bytes:
+def json_bytes(
+    value: object, *, structural_token_limit: int | None = None,
+) -> bytes:
     try:
         payload = json.dumps(
             value,
@@ -168,7 +175,7 @@ def json_bytes(value: object) -> bytes:
     except (TypeError, ValueError, RecursionError) as error:
         raise _invalid("Value has no supported JSON representation.") from error
     # Never emit a representation the decoder's declared capacity would refuse.
-    _check_json_resources(payload)
+    _check_json_resources(payload, structural_token_limit=structural_token_limit)
     return payload
 
 
@@ -181,16 +188,25 @@ class NativeValueCodec:
     object graphs. Unknown fields/variants and missing optional fields are refused.
     """
 
-    def __init__(self, layouts: tuple[RecordLayout, ...]) -> None:
+    def __init__(
+        self, layouts: tuple[RecordLayout, ...], *, structural_token_limit: int | None = None,
+    ) -> None:
         self._layouts = {layout.variant: layout for layout in layouts}
+        self._structural_token_limit = structural_token_limit
         if len(self._layouts) != len(layouts):
             raise ValueError("Native layouts must have unique fixed variants.")
 
     def encode(self, value: object, shape: object) -> bytes:
-        return json_bytes(self._transform(value, shape, encode=True, depth=0))
+        return json_bytes(
+            self._transform(value, shape, encode=True, depth=0),
+            structural_token_limit=self._structural_token_limit,
+        )
 
     def decode(self, payload: bytes, shape: object) -> object:
-        return self._transform(parse_json(payload), shape, encode=False, depth=0)
+        return self._transform(
+            parse_json(payload, structural_token_limit=self._structural_token_limit),
+            shape, encode=False, depth=0,
+        )
 
     def _transform(
         self, value: object, shape: object, *, encode: bool, depth: int

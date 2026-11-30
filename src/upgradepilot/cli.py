@@ -238,6 +238,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("GitHub response could not establish the required evidence.")
         print(f"Detail: {exc}")
         return 4
+    except NativeReconstructionError as exc:
+        print(f"Investigation evidence rejected: {exc}")
+        return 8
 
     try:
         report = project_investigation_report(investigation, auth_mode=auth_mode)

@@ -50,6 +50,7 @@ from upgradepilot.target.artifact_environment import (
 )
 from upgradepilot.target.python import TargetPythonDeclaration
 from upgradepilot.upstream.repository import UpstreamRepositoryEvidence
+from upgradepilot.workspace.native_representation import NativeReconstructionError
 
 
 class CLITests(unittest.TestCase):
@@ -310,6 +311,21 @@ class CLITests(unittest.TestCase):
                 self.assertTrue(get.call_args.args[0].endswith(f"/pulls/{identity.number}"))
                 self.assertFalse(path.exists())
                 self.assertNotIn("Maintainer action:", output)
+
+    def test_ordinary_native_capture_refusal_returns_no_report_or_action(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            with patch(
+                "upgradepilot.cli.investigate_public_pull_request",
+                side_effect=NativeReconstructionError(
+                    "native_resource_limit", "Scoped CI inputs exceeded capacity.",
+                ),
+            ):
+                code, output = _run(["example/project", "7", "--save-report", str(path)])
+            self.assertEqual(code, 8, output)
+            self.assertIn("Investigation evidence rejected: native_resource_limit", output)
+            self.assertNotIn("Maintainer action:", output)
+            self.assertFalse(path.exists())
 
     def test_matching_ordinary_revision_guards_still_require_a_stable_reread(self):
         identity = github_identity(changed_files=1)

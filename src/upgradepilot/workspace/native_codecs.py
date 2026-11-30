@@ -209,6 +209,11 @@ _SCOPED_LAYOUTS = scoped_ci_layouts(
     INPUT_LAYOUTS + CI_LAYOUTS + COVERAGE_V2_LAYOUTS + COVERAGE_V3_LAYOUTS
 )
 _SCOPED_VALUES = NativeValueCodec(_SCOPED_LAYOUTS)
+# Scoped CI inputs retain prepared workflow instances across all admitted runs.
+# A captured 86-job case used 319,041 structural tokens in this family alone.
+_SCOPED_CI_INPUT_VALUES = NativeValueCodec(
+    _SCOPED_LAYOUTS, structural_token_limit=512 * 1024,
+)
 _ASSOCIATION_LAYOUTS = association_ci_layouts(_SCOPED_LAYOUTS)
 _ASSOCIATION_VALUES = NativeValueCodec(_ASSOCIATION_LAYOUTS)
 _SHELL_EXECUTION_VALUES = NativeValueCodec(shell_execution_ci_layouts(_ASSOCIATION_LAYOUTS))
@@ -284,6 +289,8 @@ def _value_codec(family: str, version: int) -> NativeValueCodec:
         return _SHELL_EXECUTION_VALUES
     if family == "ci_coverage" and version == ASSOCIATION_COVERAGE_CODEC:
         return _ASSOCIATION_VALUES
+    if family == "ci_inputs" and _scoped_family(family, version):
+        return _SCOPED_CI_INPUT_VALUES
     return _SCOPED_VALUES if _scoped_family(family, version) else _VALUES
 
 

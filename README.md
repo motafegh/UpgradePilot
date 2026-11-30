@@ -230,7 +230,7 @@ A retained error excerpt can support an exact-job observation. Loaded-module ide
 | Exit 5 / `Report save failed` | The report could not be saved as requested; inspect the destination and failure detail. Existing files are protected |
 | Exit 6 / `Saved report rejected` | The file is unreadable, unsupported, malformed or inconsistent; no new investigation was performed |
 | Exit 7 / `Source unavailable` | The source ID is absent or the requested original text or selected facts view is unavailable. Use the source inventory to check its kind and retention. |
-| Exit 8 / `Report projection rejected` | Canonical native data failed integrity, target or material-basis checks; no report or action was fabricated |
+| Exit 8 / `Investigation evidence rejected` or `Report projection rejected` | Native material crossed a representation limit or failed validation. The CLI stops before emitting a report or action. |
 | Local semantic provider problem or unresolved support-drop result | Check server/model configuration and the recorded detail; a running server alone does not establish a valid semantic response |
 | Proxy/TLS failure or unexpected 401 | Diagnose proxy/transport separately; for 401 under explicit token-env mode, check token validity without displaying its value. See [credential and proxy diagnosis](ENVIRONMENT.md#7-github-credential-and-proxy-caveat); do not globally change VPN/proxy settings |
 | Unexpected traceback | Preserve the command, checkout revision and public-safe error details as a defect report; do not interpret it as semantic abstention |

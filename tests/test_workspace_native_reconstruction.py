@@ -39,6 +39,7 @@ from upgradepilot.dependency.environment import (
 from upgradepilot.github.actions import WorkflowStep
 from upgradepilot.github.release import GitHubReleaseEvidence
 from upgradepilot.github.repository import RepositoryTextFile, UnavailableRepositoryFile
+from upgradepilot.github.workflow_specialization import prepare_matrix_workflow_job_instances
 from upgradepilot.impact.python_support_codec import LAYOUTS as IMPACT_LAYOUTS
 from upgradepilot.investigation import investigate_public_pull_request
 from upgradepilot.target.python import TargetPythonDeclaration
@@ -658,6 +659,32 @@ class WorkspaceNativeReconstructionTests(unittest.TestCase):
                 ),
             ):
                 native_representation.json_bytes(value)
+
+    def test_scoped_ci_inputs_use_their_own_bounded_capacity_in_both_directions(self):
+        _, _, boundary, _, _ = captured_case()
+        record = next(item for item in boundary.records if item.family == "ci_inputs")
+        workflow, = decode_native_value("ci_inputs", record.codec_version, record.payload)
+        definition = replace(
+            workflow.definition,
+            content=_WORKFLOW.replace(
+                "    steps:\n", "    strategy:\n      matrix:\n        python: ['3.12']\n    steps:\n",
+            ),
+        )
+        prepared = prepare_matrix_workflow_job_instances(definition)
+        self.assertIsNotNone(prepared)
+        inputs = (replace(workflow, definition=definition, prepared=prepared),)
+        payload = encode_native_value("ci_inputs", inputs, version=2)
+        with patch.object(native_representation, "MAX_NATIVE_JSON_STRUCTURAL_TOKENS", 8):
+            self.assertEqual(encode_native_value("ci_inputs", inputs, version=2), payload)
+            self.assertEqual(decode_native_value("ci_inputs", 2, payload), inputs)
+            with self.assertRaisesRegex(NativeReconstructionError, "native_resource_limit"):
+                native_representation.parse_json(payload)
+
+        too_wide = b"[" + b"0," * (512 * 1024) + b"0]"
+        with patch.object(native_representation.json, "loads") as parser:
+            with self.assertRaisesRegex(NativeReconstructionError, "native_resource_limit"):
+                decode_native_value("ci_inputs", 2, too_wide)
+            parser.assert_not_called()
 
     def test_v1_layouts_cannot_silently_fill_new_native_fields_from_defaults(self):
         # A new field on a reused constructor requires a reviewed codec compatibility
