@@ -239,6 +239,7 @@ def investigate_public_pull_request(
     acquired_inputs = acquire_dependency_inputs(
         repository, pull_number, pull_client, repository_client,
         expected_base=expected_base, expected_head=expected_head,
+        retain_head_uv_lock=True,
     )
     pull_request = acquired_inputs.identity
     changed_files = acquired_inputs.changed_files

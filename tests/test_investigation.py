@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from test_dependency_analysis import _lock
 from test_github_client import _observation
 
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import Mock, call, patch
 
@@ -50,6 +52,54 @@ _NOW = datetime(2026, 8, 5, tzinfo=timezone.utc)
 
 
 class InvestigationTests(unittest.TestCase):
+    def test_ci_reuses_one_analyzed_head_lockfile_and_fetches_other_lockfiles(self) -> None:
+        h = _Harness()
+        h.identity = replace(h.identity, changed_files=2)
+        h.pull_client.get_pull_request_observation.return_value = _observation(h.identity)
+        root_lock, tools_lock = "uv.lock", "tools/uv.lock"
+        paths = (root_lock, tools_lock)
+        h.pull_client.get_changed_files.return_value = tuple(
+            replace(_changed_file(), filename=path, patch=None) for path in paths
+        )
+        h.set_workflow("jobs:\n  test:\n    steps:\n      - run: uv sync --locked\n")
+        h.stop_upstream_at_changelog()
+
+        base_files = {
+            path: RepositoryTextFile(h.identity.repository, path, h.identity.base_sha, _lock("demo", "1.0"))
+            for path in paths
+        }
+        head_files = {
+            path: RepositoryTextFile(h.identity.repository, path, h.identity.head_sha, _lock("demo", "1.1"))
+            for path in paths
+        }
+        h.repository_client.get_pull_request_base_file.side_effect = lambda identity, path: base_files[path]
+        h.repository_client.get_pull_request_head_file.side_effect = lambda identity, path: head_files[path]
+        def exact_head_file(identity, path):
+            if path in head_files:
+                return head_files[path]
+            return RepositoryTextFile(
+                identity.repository, path, identity.head_sha,
+                '[project]\nname = "example"\ndependencies = ["demo"]\n',
+            )
+
+        h.repository_client.get_exact_head_text_file.side_effect = exact_head_file
+
+        result = investigate_public_pull_request("example/project", 7, **h.kwargs())
+
+        reads = [call(h.identity, path) for path in paths]
+        self.assertEqual(h.repository_client.get_pull_request_base_file.call_args_list, reads)
+        self.assertEqual(h.repository_client.get_pull_request_head_file.call_args_list, reads)
+        self.assertEqual(h.repository_client.get_exact_head_text_file.call_args_list, [
+            call(h.identity, "pyproject.toml"),
+            call(h.identity, "tools/pyproject.toml"),
+            call(h.identity, tools_lock),
+        ])
+        workflow, = result.ci_workflow_inputs
+        root_source, tools_source = workflow.project_environment_sources
+        self.assertIs(root_source.lock_file, head_files[root_lock])
+        self.assertIs(tools_source.lock_file, head_files[tools_lock])
+        self.assertEqual(result.dependency_result.proposed_version, "1.1")
+
     def test_grounded_claim_activates_selected_target_investigation_and_reevaluates_impact(self) -> None:
         h = _Harness()
         dependency = _dependency()

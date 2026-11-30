@@ -16,13 +16,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..github.pull_request import ChangedFile, PullRequestIdentity
-from ..github.repository import GitHubRepositoryClient
+from ..github.repository import GitHubRepositoryClient, RepositoryTextFile
 from ..repository_path import repository_relative_parts
 from .change import (
     DependencyChangeExtractionResult,
     DependencyChangeProblem,
     DependencyChangeSourceEvidence,
     DependencyVersionChange,
+    ExtractedDependencyVersionChange,
     compare_extracted_dependency_changes,
 )
 from .environment import (
@@ -53,10 +54,12 @@ class DependencyChangeAnalysis:
     ``source_contexts`` is the source of truth for downstream dependency-environment and
     direct-requirements CI reasoning. Each typed context preserves its own source semantics;
     no single-path compatibility projection is needed by the current coverage route.
+    ``head_uv_lock`` optionally hands one already observed file to CI preparation.
     """
 
     dependency: DependencyVersionChange
     source_contexts: tuple[DependencySourceContext, ...]
+    head_uv_lock: RepositoryTextFile | None = None
 
 
 type DependencyChangeAnalysisResult = DependencyChangeAnalysis | DependencyChangeProblem
@@ -80,6 +83,8 @@ def analyze_dependency_change(
     identity: PullRequestIdentity,
     changed_files: Sequence[ChangedFile],
     repository_client: GitHubRepositoryClient,
+    *,
+    retain_head_uv_lock: bool = False,
 ) -> DependencyChangeAnalysisResult:
     """Establish at most one trusted dependency transition across the whole PR."""
 
@@ -87,6 +92,7 @@ def analyze_dependency_change(
     pyproject_changes: dict[
         DependencyChangeSourceEvidence, ExtractedPyprojectOptionalExtraChange
     ] = {}
+    head_uv_lock: RepositoryTextFile | None = None
 
     for changed_file in changed_files:
         if is_exact_requirement_file(changed_file.filename):
@@ -157,7 +163,17 @@ def analyze_dependency_change(
             identity,
             changed_file.filename,
         )
-        extraction_results.append(extract_uv_lock_changes(base_file, head_file))
+        extracted = extract_uv_lock_changes(base_file, head_file)
+        extraction_results.append(extracted)
+        if (
+            retain_head_uv_lock
+            and head_uv_lock is None
+            and isinstance(extracted, ExtractedDependencyVersionChange)
+        ):
+            assert isinstance(head_file, RepositoryTextFile)
+            # One successful head file is sufficient to reuse evidence without
+            # retaining every lockfile read during PR-wide change analysis.
+            head_uv_lock = head_file
 
     comparison = compare_extracted_dependency_changes(extraction_results)
     if isinstance(comparison, DependencyChangeProblem):
@@ -170,6 +186,7 @@ def analyze_dependency_change(
             comparison,
             pyproject_changes=pyproject_changes,
         ),
+        head_uv_lock=head_uv_lock,
     )
 
 
