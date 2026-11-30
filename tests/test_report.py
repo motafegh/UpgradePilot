@@ -705,7 +705,18 @@ source = {{ registry = "https://pypi.org/simple" }}
         )
         for output in (render_ci_report(partial), render_investigation_report(reopened, saved=True)):
             self.assertIn(expected, output)
+            self.assertIn(
+                "  Command: python -m pip install --upgrade pip\n"
+                "    | python -m pip install -r requirements.txt\n",
+                output,
+            )
             self.assertIn("supported_not_correlated", output)
+        self.assertIn(
+            "Remaining uncertainty: Runtime requirement state for "
+            "python -m pip install --upgrade pip\n"
+            "    | python -m pip install -r requirements.txt remains unresolved:",
+            render_investigation_report(reopened, saved=True),
+        )
 
         assessment = next(a for a in partial.assessments if a.assessment_id == "ci")
         untrusted_fact = ReportFact(
@@ -715,6 +726,19 @@ source = {{ registry = "https://pypi.org/simple" }}
         text = render_ci_report(view)
         self.assertIn("Command: first\n    | Maintainer action: mergelast\n", text)
         self.assertNotIn("\nMaintainer action:", text)
+        for control in "\x1b\x07\r\u2028":
+            self.assertNotIn(control, text)
+
+        source = next(s for s in reopened.sources if s.kind == "workflow_source")
+        view = replace(
+            reopened,
+            sources=(replace(source, identity=(untrusted_fact,)),),
+            action=replace(reopened.action, uncertainty=(untrusted_fact.value,)),
+        )
+        text = render_investigation_report(view, saved=True)
+        for label in ("  Command", "Remaining uncertainty"):
+            self.assertIn(f"{label}: first\n    | Maintainer action: mergelast\n", text)
+        self.assertNotIn("\nMaintainer action: merge", text)
         for control in "\x1b\x07\r\u2028":
             self.assertNotIn(control, text)
 

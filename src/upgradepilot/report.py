@@ -123,7 +123,7 @@ def render_investigation_report(
         (
             f"Report: {report.report_id}",
             f"Generated at: {report.generated_at}",
-            f"Recorded generator version: {report.generator_version}; renderer version: 16",
+            f"Recorded generator version: {report.generator_version}; renderer version: 17",
             f"Product version: {report.product_version or 'not recorded'}",
         )
     )
@@ -135,9 +135,8 @@ def render_investigation_report(
     ))
     lines.extend(("", f"Maintainer action: {report.action.state}"))
     lines.extend(f"Action reason: {reason}" for reason in report.action.reasons)
-    lines.extend(
-        f"Remaining uncertainty: {value}" for value in report.action.uncertainty
-    )
+    for uncertainty in report.action.uncertainty:
+        lines.extend(_labeled_display_lines("Remaining uncertainty", uncertainty))
     lines.extend(f"Action limitation: {value}" for value in report.action.limitations)
     lines.extend(f"Claim limit: {value}" for value in report.action.claim_limits)
     lines.extend(_source_lines(report.sources))
@@ -856,10 +855,7 @@ def _assessment_lines(
     for assessment in assessments:
         lines.extend(("", f"{assessment.topic}: {assessment.state}"))
         for fact in assessment.facts:
-            # Keep LF boundaries visible without promoting fact text to report labels.
-            first, *continuations = fact.value.split("\n")
-            lines.append(f"{fact.label}: {first}")
-            lines.extend(f"    | {line}" for line in continuations)
+            lines.extend(_labeled_display_lines(fact.label, fact.value))
         lines.extend((f"Reason: {assessment.reason}", f"Detail: {assessment.detail}"))
         lines.append(f"Evidence meaning: {assessment.proposition}")
         lines.append(f"Evidence strength: {assessment.strength}")
@@ -894,11 +890,9 @@ def _source_lines(
         if source.locator is not None:
             lines.append(f"  Location: {source.locator}")
         if source.kind not in {"producer_assessment", "artifact_capabilities"}:
-            lines.extend(
-                f"  {fact.label}: {fact.value}"
-                for fact in source.identity
-                if not fact.name.startswith(("file_", "job_", "release_advisory_entry_"))
-            )
+            for fact in source.identity:
+                if not fact.name.startswith(("file_", "job_", "release_advisory_entry_")):
+                    lines.extend(_labeled_display_lines(f"  {fact.label}", fact.value))
         lines.append(
             "  Method: recorded domain assessment"
             if source.kind == "producer_assessment"
@@ -1030,6 +1024,12 @@ def render_original_source(source: ReportSource, *, context: tuple[str, ...] = (
         "END LITERAL SOURCE TEXT",
     ]
     return _display_lines(lines)
+
+
+def _labeled_display_lines(label: str, value: str) -> list[str]:
+    # Keep LF boundaries visible without promoting evidence text to report labels.
+    first, *continuations = value.split("\n")
+    return [f"{label}: {first}", *(f"    | {line}" for line in continuations)]
 
 
 def _display_lines(lines: list[str]) -> str:
