@@ -42,7 +42,9 @@ class GitHubAuthenticationCLITests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("UpgradePilot public pull-request evidence", output)
         self.assertNotIn("unrelated-invalid-token", output)
-        investigate.assert_called_once_with("example/project", 7, token=None)
+        investigate.assert_called_once_with(
+            "example/project", 7, token=None, expected_base=None, expected_head=None
+        )
 
     def test_explicit_env_token_is_passed_without_printing_secret(self) -> None:
         with patch.dict(os.environ, {"GITHUB_TOKEN": "synthetic-token"}):
@@ -53,7 +55,7 @@ class GitHubAuthenticationCLITests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertNotIn("synthetic-token", output)
         investigate.assert_called_once_with(
-            "example/project", 7, token="synthetic-token"
+            "example/project", 7, token="synthetic-token", expected_base=None, expected_head=None
         )
 
     def test_missing_or_empty_explicit_token_fails_before_investigation(self) -> None:
