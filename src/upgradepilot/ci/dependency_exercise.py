@@ -165,6 +165,17 @@ class DependencyCICoverageResult:
     detail: str
     workflows: tuple[WorkflowDependencyCoverageResult, ...]
 
+    @property
+    def has_job_name_prefix_exclusions(self) -> bool:
+        for workflow in self.workflows:
+            correlation = workflow.runtime_correlation
+            if correlation is not None and any(
+                job.association is not None and job.association.excluded_source_job_indices
+                for job in correlation.jobs
+            ):
+                return True
+        return False
+
 
 def evaluate_dependency_ci_coverage(
     dependency: DependencyVersionChange,

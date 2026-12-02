@@ -3,8 +3,13 @@
 from collections import Counter
 
 from ..ci.dependency_exercise import WorkflowDependencyCoverageInput
-from ..ci.workflow_runtime_correlation import WorkflowRuntimeCorrelationResult
-from ..github.workflow_definition import WorkflowDefinition
+from ..ci.workflow_runtime_correlation import (
+    WorkflowRuntimeCorrelationResult,
+    competing_unexpanded_job_origins,
+    exclude_job_origins_by_name_prefix,
+    unexpanded_job_origins,
+)
+from ..github.workflow_definition import StepsJobDefinition, WorkflowDefinition
 from ..github.workflow_instance_commands import materialize_workflow_job_instance
 from ..github.workflow_specialization import WorkflowJobInstance, WorkflowJobInstanceIdentity
 from .native_representation import NativeReconstructionError
@@ -19,6 +24,8 @@ def validate_scoped_workflow_associations(
     correlation: WorkflowRuntimeCorrelationResult,
     supplied: WorkflowDependencyCoverageInput,
     instances: dict[WorkflowJobInstanceIdentity, WorkflowJobInstance],
+    *,
+    job_name_prefix_method: bool = False,
 ) -> None:
     """Check membership and recorded witness references without recomputing matching."""
     scope = correlation.scoped
@@ -38,6 +45,7 @@ def validate_scoped_workflow_associations(
     )
     _require(scope.unresolved_source_jobs == expected_unresolved,
              "Scoped association omits or changes unresolved source origins.")
+    origins = unexpanded_job_origins(prepared) if job_name_prefix_method else ()
     instance_refs = [match.job_instance for match in correlation.jobs]
     instance_refs.extend(item.instance for item in scope.unmatched_instances)
     _require(
@@ -123,6 +131,25 @@ def validate_scoped_workflow_associations(
             if name is not None:
                 _require(not name.contains_expression and name.text == step.runtime_step.name,
                          "Associated step has another source-defined name witness.")
+        if job_name_prefix_method:
+            original = definition.jobs[identity.job_source_index]
+            assert isinstance(original, StepsJobDefinition)
+            expected_exclusions = exclude_job_origins_by_name_prefix(
+                competing_unexpanded_job_origins(origins, job.name),
+                reported_name=job.name,
+                explicit_job_name=basis.explicit_job_name,
+                original=original,
+                steps=match.steps,
+            )
+            _require(
+                expected_exclusions is not None
+                and basis.excluded_source_job_indices == expected_exclusions,
+                "Association has missing or invalid job-name prefix exclusion evidence.",
+            )
+            _require(
+                not expected_exclusions or identity not in candidates,
+                "Job-name prefix association has an unassigned reciprocal contender.",
+            )
         incomplete_steps |= bool(basis.step_problems) and not match.skipped_without_steps
     partial = bool(scope.unmatched_instances or scope.unassigned_jobs or scope.unresolved_source_jobs
                    or incomplete_steps)

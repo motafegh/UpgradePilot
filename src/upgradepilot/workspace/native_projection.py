@@ -76,8 +76,8 @@ from .native_boundary import (
     validate_native_boundary,
 )
 from .native_codecs import (
-    ASSOCIATION_COVERAGE_CODEC, SCOPED_CI_FAMILIES, decode_native_value,
-    family_contract, uses_shell_execution_codec,
+    ASSOCIATION_COVERAGE_CODEC, JOB_NAME_PREFIX_COVERAGE_CODEC, SCOPED_CI_FAMILIES,
+    decode_native_value, family_contract, requires_shell_execution_layout, uses_shell_execution_codec,
 )
 from .native_representation import NativeReconstructionError
 from .native_workflow_instances import validate_prepared_workflow, validate_scoped_command
@@ -365,6 +365,8 @@ def _validate_coverage_material(
     workflows: tuple[WorkflowDependencyCoverageInput, ...],
     inputs: NativeInvestigationInputs,
     instance_inventories: tuple[dict[WorkflowJobInstanceIdentity, WorkflowJobInstance] | None, ...],
+    *,
+    job_name_prefix_method: bool,
 ) -> None:
     if len(coverage.workflows) != len(workflows):
         raise _invalid("CI coverage is not bound to its supplied workflow inputs.")
@@ -412,7 +414,9 @@ def _validate_coverage_material(
         if correlation.scoped is not None:
             if instances is None:
                 raise _invalid("Scoped association lacks its prepared workflow input.")
-            validate_scoped_workflow_associations(correlation, supplied, instances)
+            validate_scoped_workflow_associations(
+                correlation, supplied, instances, job_name_prefix_method=job_name_prefix_method,
+            )
             continue
         if correlation.state == "partially_correlated" or any(
             job.association is not None for job in correlation.jobs
@@ -960,7 +964,9 @@ def reconstruct_ci_projection(
         _decode(records, "runtime_dependency_state"),
     )
     scoped = any(workflow.prepared is not None for workflow in workflows)
-    association_shape = records["ci_coverage"].codec_version == ASSOCIATION_COVERAGE_CODEC
+    coverage_version = records["ci_coverage"].codec_version
+    job_name_prefix_method = coverage_version == JOB_NAME_PREFIX_COVERAGE_CODEC
+    association_shape = coverage_version in {ASSOCIATION_COVERAGE_CODEC, JOB_NAME_PREFIX_COVERAGE_CODEC}
     if any(
         records[family].outcome == "recorded"
         and not uses_shell_execution_codec(family, records[family].codec_version)
@@ -969,13 +975,17 @@ def reconstruct_ci_projection(
         for family, (version, _) in SCOPED_CI_FAMILIES.items()
     ):
         raise _invalid("CI family versions disagree with their retained scoped inputs.")
-    shell_execution_coverage = uses_shell_execution_codec(
-        "ci_coverage", records["ci_coverage"].codec_version,
-    )
-    if shell_execution_coverage != uses_shell_execution_codec(
+    shell_execution_runtime = uses_shell_execution_codec(
         "runtime_dependency_state", records["runtime_dependency_state"].codec_version,
-    ):
+    )
+    requires_shell_runtime = (
+        requires_shell_execution_layout(coverage, runtime) if job_name_prefix_method
+        else uses_shell_execution_codec("ci_coverage", coverage_version)
+    )
+    if requires_shell_runtime != shell_execution_runtime:
         raise _invalid("CI coverage and runtime state disagree on shell execution method.")
+    if job_name_prefix_method and (coverage is None or not coverage.has_job_name_prefix_exclusions):
+        raise _invalid("Job-name prefix coverage lacks retained exclusion evidence.")
     if association_shape and not (
         coverage is not None and any(
             workflow.runtime_correlation is not None and workflow.runtime_correlation.scoped is not None
@@ -1019,7 +1029,10 @@ def reconstruct_ci_projection(
         for consumption in workflow.project_environment_consumptions:
             _validate_consumption_source(consumption, workflow, inputs)
     if coverage is not None:
-        _validate_coverage_material(coverage, workflows, inputs, tuple(instance_inventories))
+        _validate_coverage_material(
+            coverage, workflows, inputs, tuple(instance_inventories),
+            job_name_prefix_method=job_name_prefix_method,
+        )
     if runtime is not None:
         # Enumerate the retained admitted bases, without reparsing/classifying commands.
         admitted = tuple(
@@ -1042,7 +1055,7 @@ def reconstruct_ci_projection(
                 raise _invalid(
                     "Runtime assessment is outside its retained CI/source basis."
                 )
-            requires_execution = shell_execution_coverage and (
+            requires_execution = shell_execution_runtime and (
                 consumption.job_instance is not None
                 or consumption.shell_startup_blocker is not None
                 or consumption.whole_step_relation == "later_ordinary_command_in_straight_line_script"

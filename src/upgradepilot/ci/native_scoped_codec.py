@@ -244,3 +244,12 @@ def shell_execution_ci_layouts(associated: tuple[RecordLayout, ...]) -> tuple[Re
             )
         layouts.append(layout)
     return tuple(layouts)
+
+
+def job_name_prefix_ci_layouts(shell_execution: tuple[RecordLayout, ...]) -> tuple[RecordLayout, ...]:
+    """Coverage v7 preserves the source indices of prefix-excluded job origins."""
+    return tuple(
+        replace(layout, fields=layout.fields + (("excluded_source_job_indices", SequenceOf(int)),))
+        if layout.variant == "workflow_job_association_basis" else layout
+        for layout in shell_execution
+    )

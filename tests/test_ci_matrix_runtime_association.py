@@ -1,13 +1,17 @@
 """Qualification of exact-attempt correspondence and scoped command evidence."""
 
 from dataclasses import replace
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from upgradepilot.ci.dependency_exercise import evaluate_dependency_ci_coverage
+from upgradepilot.ci.dependency_exercise import (
+    WorkflowDependencyCoverageInput,
+    evaluate_dependency_ci_coverage,
+)
 from upgradepilot.ci.dependency_state import evaluate_runtime_dependency_state
 from upgradepilot.ci.executable_selection import establish_executable_selection
 from upgradepilot.ci.runtime_execution import assess_exact_command_execution
@@ -16,18 +20,19 @@ from upgradepilot.ci.workflow_runtime_correlation import correlate_workflow_runt
 from upgradepilot.dependency.analysis import DependencyChangeAnalysis
 from upgradepilot.github.actions import GitHubActionsClient, WorkflowJob, WorkflowStep
 from upgradepilot.github.pull_request import ChangedFile
+from upgradepilot.github.repository import RepositoryTextFile
 from upgradepilot.github.workflow_command_analysis import analyze_run_step_commands
 from upgradepilot.github.workflow_instance_commands import materialize_workflow_job_instance, run_script_identity
 from upgradepilot.github.workflow_specialization import prepare_workflow_job_instances
 from upgradepilot.investigation import investigate_public_pull_request
 from upgradepilot.pypi.release import PackageReleaseProblem
 from upgradepilot.report import render_investigation_report, render_report_facts
-from upgradepilot.report_file import decode_report, encode_report
+from upgradepilot.report_file import ReportValidationError, decode_report, encode_report
 from upgradepilot.report_projection import project_ci_report, project_investigation_report
 from upgradepilot.workspace.checkpoint_store import CheckpointStore
 from upgradepilot.workspace.lifecycle_host import InvestigationWorkspaceHost
 from upgradepilot.workspace.native_boundary import encode_native_boundary, read_native_boundary
-from upgradepilot.workspace.native_codecs import encode_native_value
+from upgradepilot.workspace.native_codecs import JOB_NAME_PREFIX_COVERAGE_CODEC, encode_native_value
 from upgradepilot.workspace.native_projection import reconstruct_ci_projection
 from upgradepilot.workspace.native_representation import NativeReconstructionError
 
@@ -35,6 +40,7 @@ from test_ci_matrix_identity import _capture, _dependency_and_source, _mapproxy_
 from test_github_client import _observation
 from test_investigation import _Harness
 from test_cli import _supported_investigation
+from test_workspace_native_reconstruction import altered_record
 
 
 _FIXTURE = Path(__file__).parent / "fixtures/github/mapproxy-runtime-attempt.json"
@@ -82,7 +88,214 @@ def _with_source(workflow, content):
     return replace(workflow, definition=source, prepared=prepare_workflow_job_instances(source))
 
 
+def _prefix_workflow(*, install=True):
+    """Controlled PR workflow with two witnessed jobs and one unexpanded sibling."""
+    harness = _Harness()
+    command = "pip install -r requirements.txt" if install else "python --version"
+    harness.set_workflow(f"""defaults:
+  run:
+    shell: bash
+jobs:
+  package:
+    name: Packaging ${{{{ matrix.os }}}}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [Linux, Windows]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare packaging
+        run: {command}
+  platform:
+    name: Matrix tests / ${{{{ matrix.platform.os }}}}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        platform: [{{os: ubuntu-latest}}]
+    steps:
+      - run: echo test
+""", job_names=("Packaging Linux", "Packaging Windows", "Matrix tests / ubuntu-latest"))
+    workflow = harness.repository_client.get_exact_head_workflow_file.return_value
+    run, = harness.actions_client.get_exact_head_workflow_runs.return_value
+    linux, windows, matrix = harness.actions_client.get_workflow_jobs.return_value
+    steps = (
+        WorkflowStep(1, "Set up job", "completed", "success"),
+        WorkflowStep(2, "Run actions/checkout@v4", "completed", "success"),
+        WorkflowStep(3, "Prepare packaging", "completed", "success"),
+    )
+    jobs = (
+        replace(linux, steps=steps), replace(windows, steps=steps),
+        replace(matrix, steps=(WorkflowStep(1, "Run echo test", "completed", "success"),)),
+    )
+    harness.actions_client.get_workflow_jobs.return_value = jobs
+    return harness, WorkflowDependencyCoverageInput(
+        run, jobs, workflow, prepared=prepare_workflow_job_instances(workflow),
+    )
+
+
 class MatrixAssociationTests(unittest.TestCase):
+    def test_prefix_excludes_only_incompatible_unexpanded_origins(self):
+        _, workflow = _prefix_workflow()
+        linux, windows, matrix = workflow.jobs
+        result = _correlate(workflow)
+        self.assertEqual(result.scoped.unresolved_source_jobs, (1,))
+        self.assertEqual([row.runtime_job.job_id for row in result.jobs], [linux.job_id, windows.job_id])
+        self.assertEqual([row.job.job_id for row in result.scoped.unassigned_jobs], [matrix.job_id])
+        self.assertTrue(all(row.association.excluded_source_job_indices == (1,) for row in result.jobs))
+        self.assertTrue(all(row.association.witness_step_numbers == (2, 3) for row in result.jobs))
+
+        for prefix in ("Packaging", "packaging", "Packaging Linux extended", " Matrix tests", "Épreuve"):
+            with self.subTest(prefix=prefix):
+                changed = _with_source(
+                    workflow, workflow.definition.content.replace("Matrix tests /", f'"{prefix}').replace(
+                        "${{ matrix.platform.os }}\n", "${{ matrix.platform.os }}\"\n",
+                    ),
+                )
+                self.assertNotIn(linux.job_id, [row.runtime_job.job_id for row in _correlate(changed).jobs])
+
+        for template in ("${{ matrix.platform.os }}", "Matrix tests ${{ matrix.platform.os",
+                         "Matrix tests ${{ }}", "Matrix tests ${{ ${{ matrix.platform.os }} }}"):
+            with self.subTest(template=template):
+                changed = _with_source(
+                    workflow, workflow.definition.content.replace(
+                        "Matrix tests / ${{ matrix.platform.os }}", template,
+                    ),
+                )
+                self.assertFalse(_correlate(changed).jobs)
+
+    def test_prefix_requires_an_original_explicit_run_step_and_reciprocal_match(self):
+        _, workflow = _prefix_workflow()
+        linux, windows, _ = workflow.jobs
+        for rows in (
+            (*workflow.jobs, linux),
+            (*workflow.jobs, replace(linux, job_id=999)),
+            _edit_job(workflow, linux.job_id, steps=linux.steps[:2]),
+            _edit_job(workflow, linux.job_id, steps=tuple(reversed(linux.steps))),
+            _edit_job(workflow, linux.job_id, steps=(
+                *linux.steps, WorkflowStep(4, "Prepare packaging", "completed", "success"),
+            )),
+        ):
+            with self.subTest(rows=rows):
+                result = _correlate(workflow, rows)
+                self.assertEqual([row.runtime_job.job_id for row in result.jobs], [windows.job_id])
+
+        for changed in (
+            workflow.definition.content.replace("      - name: Prepare packaging\n        run:", "      - run:"),
+            workflow.definition.content + "\n  delegated:\n    uses: owner/project/.github/workflows/test.yml@main\n",
+        ):
+            self.assertFalse(_correlate(_with_source(workflow, changed)).jobs)
+
+        lifecycle = _with_source(
+            workflow, workflow.definition.content.replace("Prepare packaging", "Complete job"),
+        )
+        self.assertFalse(_correlate(lifecycle, tuple(
+            replace(row, steps=tuple(
+                replace(step, name="Complete job") if step.name == "Prepare packaging" else step
+                for step in row.steps
+            )) for row in lifecycle.jobs
+        )).jobs)
+
+    def test_large_matrix_retains_the_existing_association_work_limit(self):
+        _, workflow = _prefix_workflow()
+        names = [f"platform-{index}" for index in range(256)]
+        workflow = _with_source(
+            workflow, workflow.definition.content.replace(
+                "os: [Linux, Windows]", f"os: [{', '.join(names)}]",
+            ),
+        )
+        self.assertEqual(len(workflow.prepared.jobs[0].instances), 256)
+        rows = tuple(replace(workflow.jobs[0], job_id=1000 + index, name=f"Packaging {name}")
+                     for index, name in enumerate(names))
+        limited = _correlate(workflow, rows)
+        self.assertFalse(limited.jobs)
+        self.assertTrue(all(row.reason == "association_work_limit" for row in limited.scoped.unassigned_jobs))
+
+    def test_ordinary_prefix_report_and_cold_workspace_preserve_both_runtime_layouts(self):
+        for install, expected_runtime_codec in ((False, 2), (True, 3)):
+            with self.subTest(install=install), TemporaryDirectory() as directory:
+                harness, workflow = _prefix_workflow(install=install)
+                store_path = Path(directory) / "workspace"
+                store = CheckpointStore.create(store_path, schema_version=2)
+                result = investigate_public_pull_request(
+                    harness.identity.repository,
+                    harness.identity.number,
+                    workspace_host=InvestigationWorkspaceHost(store=store),
+                    **harness.kwargs(),
+                )
+                if install:
+                    self.assertEqual(result.ci_coverage_result.state, "supported_runtime_correlated")
+                with patch("upgradepilot.report_projection._REPORTED_STEP_DETAIL_BYTES", 0):
+                    report = decode_report(encode_report(project_investigation_report(result)))
+                assessment = next(item for item in report.assessments
+                                  if item.assessment_id == "ci-job-instance-1-0-0")
+                self.assertEqual(assessment.state, "associated")
+                facts = {fact.name: fact.value for fact in assessment.facts}
+                self.assertIn("'Matrix tests /'", facts["excluded_name_origin_1"])
+                self.assertIn("'Packaging Linux'", facts["excluded_name_origin_1"])
+                self.assertIn("Prepare packaging", facts["step_3"])
+                self.assertEqual(report.action.state, "abstain")
+                rendered = render_investigation_report(report, saved=True)
+                self.assertIn("Excluded source job", rendered)
+                self.assertIn("reported_steps_omission", {
+                    item.name for source in report.sources for item in source.identity
+                })
+                with patch("upgradepilot.report_file.MAX_REPORT_BYTES", len(encode_report(report)) - 1):
+                    with self.assertRaisesRegex(ReportValidationError, "Report exceeds"):
+                        encode_report(report)
+
+                reopened = CheckpointStore.open(store_path)
+                boundary = reopened.read_selected_revision(result.workspace_revision.revision_id).revision.boundary
+                versions = {record.family: record.codec_version for record in boundary.records}
+                self.assertEqual(versions["ci_coverage"], JOB_NAME_PREFIX_COVERAGE_CODEC)
+                self.assertEqual(versions["runtime_dependency_state"], expected_runtime_codec)
+                with patch(
+                    "upgradepilot.ci.workflow_runtime_correlation._correlate_prepared_matrix",
+                    side_effect=AssertionError("Cold recovery reran matrix association."),
+                ):
+                    native = reconstruct_ci_projection(boundary, expected_target=boundary.target)
+                self.assertEqual(native.ci_coverage_result, result.ci_coverage_result)
+                self.assertEqual(native.runtime_dependency_state_result, result.runtime_dependency_state_result)
+                projected = project_ci_report(
+                    pull_request=native.inputs.pull_request,
+                    dependency_result=native.inputs.dependency_result,
+                    workflow_evidence=tuple((item.run, item.jobs) for item in native.workflow_inputs),
+                    ci_coverage_result=native.ci_coverage_result,
+                    runtime_dependency_state_result=native.runtime_dependency_state_result,
+                    workflow_inputs=native.workflow_inputs,
+                )
+                recovered = next(item for item in projected.assessments
+                                 if item.assessment_id == assessment.assessment_id)
+                self.assertEqual(recovered.facts, assessment.facts)
+
+    def test_prefix_native_coverage_refuses_lost_exclusions_and_downgrade(self):
+        _, workflow = _prefix_workflow()
+        dependency, context = _dependency_and_source(workflow.definition, "requirements.txt", "demo")
+        coverage = evaluate_dependency_ci_coverage(dependency, (workflow,), source_contexts=(context,))
+        runtime = evaluate_runtime_dependency_state(dependency, (workflow,), coverage, source_contexts=(context,))
+        boundary = _capture(workflow, dependency, context, coverage, runtime)
+        workflow_result, = coverage.workflows
+        correlation = workflow_result.runtime_correlation
+        first, second = correlation.jobs
+        for excluded in ((), (0,), (1, 1), (12,)):
+            with self.subTest(excluded=excluded):
+                changed = replace(first, association=replace(
+                    first.association, excluded_source_job_indices=excluded,
+                ))
+                forged = replace(coverage, workflows=(replace(
+                    workflow_result, runtime_correlation=replace(correlation, jobs=(changed, second)),
+                ),))
+                payload = encode_native_value("ci_coverage", forged, version=JOB_NAME_PREFIX_COVERAGE_CODEC)
+                invalid = altered_record(boundary, "ci_coverage",
+                                         payload=payload, payload_digest=sha256(payload).hexdigest())
+                with self.assertRaisesRegex(NativeReconstructionError, "prefix exclusion evidence"):
+                    reconstruct_ci_projection(invalid, expected_target=boundary.target)
+        for version in (5, 6):
+            with self.assertRaisesRegex(NativeReconstructionError, "cannot retain job-name prefix exclusions"):
+                encode_native_value("ci_coverage", coverage, version=version)
+        with patch("upgradepilot.workspace.native_codecs._JOB_NAME_PREFIX_VALUES._structural_token_limit", 32):
+            with self.assertRaisesRegex(NativeReconstructionError, "structural tokens"):
+                encode_native_value("ci_coverage", coverage, version=JOB_NAME_PREFIX_COVERAGE_CODEC)
+
     def test_first_view_groups_successful_scoped_commands_and_keeps_detail(self):
         workflow = frozen_workflow()
         dependency, context = _dependency_and_source(

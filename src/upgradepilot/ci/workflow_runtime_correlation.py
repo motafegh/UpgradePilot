@@ -11,6 +11,7 @@ Correlation answers identity only. Runtime status/conclusion is preserved on the
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -33,6 +34,7 @@ from ..github.workflow_definition import (
 from ..github.workflow_specialization import (
     PreparedWorkflowJobInstances,
     WorkflowJobInstanceIdentity,
+    literal_job_name_prefix,
 )
 
 
@@ -59,11 +61,12 @@ class WorkflowRuntimeStepProblem:
 
 @dataclass(frozen=True, slots=True)
 class WorkflowJobAssociationBasis:
-    """Affirmative source witnesses and independent omissions for one associated job."""
+    """Positive witnesses, competing-source exclusions and independent step omissions."""
 
     explicit_job_name: str | None
     witness_step_numbers: tuple[int, ...]
     step_problems: tuple[WorkflowRuntimeStepProblem, ...]
+    excluded_source_job_indices: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +307,91 @@ def _literal_job_name(job: StepsJobDefinition) -> str | None:
     return name.text if name is not None and not name.contains_expression and name.text.strip() else None
 
 
+@dataclass(frozen=True, slots=True)
+class UnexpandedJobOrigin:
+    source_index: int
+    exact_name: str | None = None
+    casefolded_prefix: str | None = None
+
+
+def unexpanded_job_origins(prepared: PreparedWorkflowJobInstances) -> tuple[UnexpandedJobOrigin, ...]:
+    definition = prepared.definition
+    assert isinstance(definition, WorkflowDefinition)
+    if prepared.problem is not None:
+        return tuple(UnexpandedJobOrigin(job.source_index) for job in definition.jobs)
+
+    origins = []
+    for job in prepared.jobs:
+        if job.state == "complete":
+            continue
+        original = definition.jobs[job.source_index]
+        if not isinstance(original, StepsJobDefinition):
+            origins.append(UnexpandedJobOrigin(job.source_index))
+            continue
+        prefix = None
+        if (
+            job.state == "unresolved" and not job.instances and job.problem is None
+            and job.expansion is not None and job.expansion.problem is not None
+            and job.expansion.problem.reason == "matrix_non_scalar_value"
+            and original.name is not None and original.name.contains_expression
+        ):
+            prefix = literal_job_name_prefix(original.name.text)
+        origins.append(UnexpandedJobOrigin(
+            job.source_index, _literal_job_name(original), prefix.casefold() if prefix is not None else None,
+        ))
+    return tuple(origins)
+
+
+def competing_unexpanded_job_origins(
+    origins: Sequence[UnexpandedJobOrigin], reported_name: str,
+) -> tuple[UnexpandedJobOrigin, ...]:
+    return tuple(
+        origin for origin in origins if origin.exact_name is None or origin.exact_name == reported_name
+    )
+
+
+def exclude_job_origins_by_name_prefix(
+    competitors: Sequence[UnexpandedJobOrigin],
+    *,
+    reported_name: str,
+    explicit_job_name: str | None,
+    original: StepsJobDefinition,
+    steps: Sequence[WorkflowRuntimeStepCorrelation],
+) -> tuple[int, ...] | None:
+    """Discharge all unexpanded origins for an already-witnessed association."""
+    if not competitors:
+        return ()
+    if explicit_job_name != reported_name or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9 ./_()-]*", reported_name,
+    ):
+        return None
+    if not any(_is_explicit_run_step_witness(original, step) for step in steps):
+        return None
+    name = reported_name.casefold()
+    for origin in competitors:
+        prefix = origin.casefolded_prefix
+        if prefix is None or name.startswith(prefix) or prefix.startswith(name):
+            return None
+    return tuple(origin.source_index for origin in competitors)
+
+
+def _is_explicit_run_step_witness(
+    original_job: StepsJobDefinition, match: WorkflowRuntimeStepCorrelation,
+) -> bool:
+    original = original_job.steps[match.static_step.source_index]
+    if not isinstance(original, RunStepDefinition) or original.name is None:
+        return False
+    name = original.name.text
+    if original.name.contains_expression or name != match.runtime_step.name:
+        return False
+    lowered = name.casefold()
+    return (
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _./-]*", name) is not None
+        and not lowered.startswith(("run ", "pre ", "post "))
+        and lowered not in {"set up job", "complete job", "initialize containers"}
+    )
+
+
 def _declared_job(
     instance: WorkflowJobInstanceIdentity,
     job: StepsJobDefinition,
@@ -402,24 +490,20 @@ def _correlate_prepared_matrix(
     definition = prepared.definition
     assert isinstance(definition, WorkflowDefinition)
     declared = []
-    unknown_origins = {}
     for job in prepared.jobs:
         original = definition.jobs[job.source_index]
-        if job.state != "complete":
-            unknown_origins[job.source_index] = (
-                _literal_job_name(original) if isinstance(original, StepsJobDefinition) else None
-            )
         for instance in job.instances:
             assert isinstance(original, StepsJobDefinition)
             view = materialize_workflow_job_instance(definition, instance)
             declared.append(_declared_job(instance.identity, view, original))
-    if prepared.problem is not None:
-        unknown_origins = dict.fromkeys(range(len(definition.jobs)))
+    unknown_origins = unexpanded_job_origins(prepared)
+    unresolved_sources = tuple(origin.source_index for origin in unknown_origins)
 
     step_name_counts = Counter(name for entry in declared for name in entry.step_names)
     distinct_step_names = {name for name, count in step_name_counts.items() if count == 1}
     counts = Counter(job.job_id for job in jobs)
     row_reasons: dict[int, str] = {}
+    row_exclusions: dict[int, tuple[int, ...]] = {}
     candidate_rows: dict[WorkflowJobInstanceIdentity, list[int]] = {
         entry.instance: [] for entry in declared
     }
@@ -431,7 +515,7 @@ def _correlate_prepared_matrix(
             run, (),
             tuple(UnmatchedWorkflowJobInstance(entry.instance, "association_work_limit", ()) for entry in declared),
             tuple(UnassignedRuntimeJob(job, "association_work_limit", ()) for job in jobs),
-            tuple(unknown_origins),
+            unresolved_sources,
         )
 
     for row, job in enumerate(jobs):
@@ -475,8 +559,20 @@ def _correlate_prepared_matrix(
             row_reasons[row] = "conflicting_job_or_step_witnesses"
         elif not has_signal:
             row_reasons[row] = "runtime_job_identity_witness_missing"
-        elif any(name is None or name == job.name for name in unknown_origins.values()):
-            row_reasons[row] = "static_competing_origin_unresolved"
+        elif competitors := competing_unexpanded_job_origins(unknown_origins, job.name):
+            exclusions = None
+            if len(comparisons) == 1:
+                entry, pair = comparisons[0]
+                original = definition.jobs[entry.instance.job_source_index]
+                assert isinstance(original, StepsJobDefinition)
+                exclusions = exclude_job_origins_by_name_prefix(
+                    competitors, reported_name=job.name, explicit_job_name=pair.explicit_name,
+                    original=original, steps=pair.matches,
+                )
+            if exclusions is None:
+                row_reasons[row] = "static_competing_origin_unresolved"
+            else:
+                row_exclusions[row] = exclusions
         elif len(comparisons) != 1 or not comparisons[0][1].has_witness:
             row_reasons[row] = "static_job_match_ambiguous" if comparisons else "static_job_match_missing"
 
@@ -496,6 +592,7 @@ def _correlate_prepared_matrix(
                         pair.explicit_name,
                         tuple(step.runtime_step.number for step in pair.matches),
                         pair.problems,
+                        row_exclusions.get(row, ()),
                     ),
                 )
                 continue
@@ -515,7 +612,7 @@ def _correlate_prepared_matrix(
             ))
     return _scoped_result(
         run, tuple(matches[entry.instance] for entry in declared if entry.instance in matches),
-        tuple(unmatched), tuple(unassigned), tuple(unknown_origins),
+        tuple(unmatched), tuple(unassigned), unresolved_sources,
     )
 
 

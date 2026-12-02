@@ -380,6 +380,23 @@ def _specialize_scalar(node: ScalarNode, path: FieldPath, coordinates: tuple[Mat
         _span(node), _digest(original), "resolved", kind, value, generated, _digest(generated), tuple(replacements))
 
 
+def literal_job_name_prefix(text: str) -> str | None:
+    """Return a literal prefix usable for excluding an explicit job-name template."""
+    expression = text.find("${{")
+    if expression < 0:
+        return None
+    prefix = text[:expression].rstrip(" ")
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ./_-]*", prefix) is None:
+        return None
+    while expression >= 0:
+        start = expression + 3
+        end = _expression_end(text, start)
+        if end is None or not text[start:end].strip() or "${{" in text[start:end]:
+            return None
+        expression = text.find("${{", end + 2)
+    return prefix
+
+
 def _expression_end(text: str, start: int) -> int | None:
     # Single-quoted property keys may contain literal braces and escaped quotes.
     quoted = False

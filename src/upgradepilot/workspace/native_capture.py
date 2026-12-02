@@ -44,9 +44,9 @@ from .native_boundary import (
     validate_native_boundary,
 )
 from .native_codecs import (
-    ASSOCIATION_COVERAGE_CODEC, FAMILY_CONTRACTS, SCOPED_CI_FAMILIES,
+    ASSOCIATION_COVERAGE_CODEC, FAMILY_CONTRACTS, JOB_NAME_PREFIX_COVERAGE_CODEC, SCOPED_CI_FAMILIES,
     SHELL_EXECUTION_CI_CODECS,
-    decode_native_value, encode_native_value, family_contract,
+    decode_native_value, encode_native_value, family_contract, requires_shell_execution_layout,
 )
 
 
@@ -177,13 +177,10 @@ class NativeInvestigationCapture:
         else:
             has_skips = any(item.state == "correlated_with_skipped_jobs" for item in correlations)
             versions["ci_coverage"] = 3 if has_skips else 2
-        if any(assessment.execution is not None for assessment in runtime.assessments) or any(
-            item.whole_step_relation == "later_ordinary_command_in_straight_line_script"
-            or item.shell_startup_blocker is not None
-            for workflow in coverage.workflows
-            for item in (*workflow.consumptions, *workflow.invocations)
-        ):
+        if requires_shell_execution_layout(coverage, runtime):
             versions.update(SHELL_EXECUTION_CI_CODECS)
+        if coverage.has_job_name_prefix_exclusions:
+            versions["ci_coverage"] = JOB_NAME_PREFIX_COVERAGE_CODEC
         for family, value in (
             ("ci_inputs", inputs),
             ("ci_coverage", coverage),

@@ -8,9 +8,11 @@ family/version support is explicit; a readable payload is not decoder authority.
 from dataclasses import dataclass, replace
 
 from ..ci.dependency_exercise import DependencyCICoverageResult
+from ..ci.dependency_state import RuntimeDependencyStateResult
 from ..ci.native_codec import COVERAGE_V2_LAYOUTS, COVERAGE_V3_LAYOUTS, LAYOUTS as CI_LAYOUTS
 from ..ci.native_scoped_codec import (
-    association_ci_layouts, scoped_ci_layouts, shell_execution_ci_layouts,
+    association_ci_layouts, job_name_prefix_ci_layouts, scoped_ci_layouts,
+    shell_execution_ci_layouts,
 )
 from ..impact.python_support_codec import LAYOUTS as IMPACT_LAYOUTS
 from ..caller_signature.source_codec import decode_sources, encode_sources
@@ -216,7 +218,9 @@ _SCOPED_CI_INPUT_VALUES = NativeValueCodec(
 )
 _ASSOCIATION_LAYOUTS = association_ci_layouts(_SCOPED_LAYOUTS)
 _ASSOCIATION_VALUES = NativeValueCodec(_ASSOCIATION_LAYOUTS)
-_SHELL_EXECUTION_VALUES = NativeValueCodec(shell_execution_ci_layouts(_ASSOCIATION_LAYOUTS))
+_SHELL_EXECUTION_LAYOUTS = shell_execution_ci_layouts(_ASSOCIATION_LAYOUTS)
+_SHELL_EXECUTION_VALUES = NativeValueCodec(_SHELL_EXECUTION_LAYOUTS)
+_JOB_NAME_PREFIX_VALUES = NativeValueCodec(job_name_prefix_ci_layouts(_SHELL_EXECUTION_LAYOUTS))
 SCOPED_CI_FAMILIES = {
     "ci_inputs": (2, "investigation_inputs.prepare_ci_evidence"),
     "ci_coverage": (4, "ci.dependency_exercise.evaluate_dependency_ci_coverage"),
@@ -226,10 +230,24 @@ SCOPED_CI_PRODUCER_VERSION = "1"
 ASSOCIATION_COVERAGE_CODEC = 5
 ASSOCIATION_PRODUCER_VERSION = "2"
 SHELL_EXECUTION_CI_CODECS = {"ci_coverage": 6, "runtime_dependency_state": 3}
+JOB_NAME_PREFIX_COVERAGE_CODEC = 7
 
 
 def uses_shell_execution_codec(family: str, version: int) -> bool:
     return type(version) is int and SHELL_EXECUTION_CI_CODECS.get(family) == version
+
+
+def requires_shell_execution_layout(
+    coverage: DependencyCICoverageResult | None, runtime: RuntimeDependencyStateResult | None,
+) -> bool:
+    if runtime is not None and any(item.execution is not None for item in runtime.assessments):
+        return True
+    return coverage is not None and any(
+        item.whole_step_relation == "later_ordinary_command_in_straight_line_script"
+        or item.shell_startup_blocker is not None
+        for workflow in coverage.workflows
+        for item in (*workflow.consumptions, *workflow.invocations)
+    )
 
 
 def _scoped_family(family: str, version: int) -> bool:
@@ -239,6 +257,12 @@ def _scoped_family(family: str, version: int) -> bool:
 
 
 def family_contract(family: str, version: int = 1) -> NativeFamilyContract:
+    if type(version) is int and version == JOB_NAME_PREFIX_COVERAGE_CODEC and family == "ci_coverage":
+        return replace(
+            _CI_COVERAGE_V3,
+            producer_method=SCOPED_CI_FAMILIES[family][1],
+            producer_version="4",
+        )
     if uses_shell_execution_codec(family, version):
         return replace(
             _CI_COVERAGE_V3 if family == "ci_coverage" else FAMILY_CONTRACTS[family],
@@ -285,6 +309,8 @@ def family_contract(family: str, version: int = 1) -> NativeFamilyContract:
 
 
 def _value_codec(family: str, version: int) -> NativeValueCodec:
+    if family == "ci_coverage" and version == JOB_NAME_PREFIX_COVERAGE_CODEC:
+        return _JOB_NAME_PREFIX_VALUES
     if uses_shell_execution_codec(family, version):
         return _SHELL_EXECUTION_VALUES
     if family == "ci_coverage" and version == ASSOCIATION_COVERAGE_CODEC:
@@ -298,6 +324,13 @@ def encode_native_value(
     family: str, value: object, *, version: int = 1, sources: CallerSignatureSources | None = None,
 ) -> bytes:
     contract = family_contract(family, version)
+    if (
+        family == "ci_coverage" and version != JOB_NAME_PREFIX_COVERAGE_CODEC
+        and isinstance(value, DependencyCICoverageResult) and value.has_job_name_prefix_exclusions
+    ):
+        raise NativeReconstructionError(
+            "unsupported_native_codec", "CI coverage layout cannot retain job-name prefix exclusions."
+        )
     if family == "ci_coverage" and version == 1 and isinstance(value, DependencyCICoverageResult):
         if any(item.version_requests is not None or item.version_request_jobs for item in value.workflows):
             raise NativeReconstructionError(

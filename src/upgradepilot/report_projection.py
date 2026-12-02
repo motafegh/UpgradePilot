@@ -44,7 +44,10 @@ from .github.actions import WorkflowJob, WorkflowRun
 from .github.changelog import ChangelogPathDiscoveryProblem
 from .github.pull_request import PullRequestIdentity
 from .github.tag import GitHubTagCommitProblem
-from .github.workflow_specialization import WorkflowJobInstance, WorkflowJobInstanceIdentity
+from .github.workflow_definition import StepsJobDefinition, WorkflowDefinition
+from .github.workflow_specialization import (
+    WorkflowJobInstance, WorkflowJobInstanceIdentity, literal_job_name_prefix,
+)
 from .impact.artifact_python_compatibility import DeclaredPythonReleaseCompatibility
 from .impact.artifact_serviceability import (
     ArtifactServiceabilityEvidenceProblem,
@@ -976,6 +979,7 @@ def _project_scoped_ci_jobs(
         ))
     candidate_counts = Counter(item.job_instance for item in workflow.direct_requirements_candidates)
     identity_facts = {}
+    excluded_prefixes: dict[int, str] = {}
 
     for job in prepared.jobs:
         if job.state != "complete":
@@ -1023,6 +1027,21 @@ def _project_scoped_ci_jobs(
                         for i, item in enumerate(basis.step_problems, 1)
                     ),
                 ))
+                for source_index in basis.excluded_source_job_indices:
+                    definition = prepared.definition
+                    assert isinstance(definition, WorkflowDefinition)
+                    origin = definition.jobs[source_index]
+                    assert isinstance(origin, StepsJobDefinition) and origin.name is not None
+                    if source_index not in excluded_prefixes:
+                        prefix = literal_job_name_prefix(origin.name.text)
+                        assert prefix is not None
+                        excluded_prefixes[source_index] = prefix
+                    facts.append(_fact(
+                        f"excluded_name_origin_{source_index}", "Excluded source job",
+                        f"{origin.key!r}, source job index {source_index}, has prefix "
+                        f"{excluded_prefixes[source_index]!r} "
+                        f"which conflicts with reported name {match.runtime_job.name!r}.",
+                    ))
                 state, reason = "associated", "source_defined_job_correspondence"
                 detail = "The reported job corresponds to this declared context."
             else:
