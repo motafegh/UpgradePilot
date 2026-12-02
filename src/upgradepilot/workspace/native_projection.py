@@ -978,14 +978,20 @@ def reconstruct_ci_projection(
     shell_execution_runtime = uses_shell_execution_codec(
         "runtime_dependency_state", records["runtime_dependency_state"].codec_version,
     )
-    requires_shell_runtime = (
-        requires_shell_execution_layout(coverage, runtime) if job_name_prefix_method
-        else uses_shell_execution_codec("ci_coverage", coverage_version)
-    )
+    if job_name_prefix_method:
+        if coverage is None or not coverage.has_job_name_prefix_exclusions:
+            raise _invalid("Job-name prefix coverage lacks retained exclusion evidence.")
+        # A predecessor runtime record can omit execution. Derive the requirement
+        # from retained scoped direct-requirements bases as well as decoded fields.
+        requires_shell_runtime = requires_shell_execution_layout(coverage, runtime) or any(
+            consumption.job_instance is not None
+            for workflow in coverage.workflows
+            for consumption in workflow.direct_requirements_candidates
+        )
+    else:
+        requires_shell_runtime = uses_shell_execution_codec("ci_coverage", coverage_version)
     if requires_shell_runtime != shell_execution_runtime:
         raise _invalid("CI coverage and runtime state disagree on shell execution method.")
-    if job_name_prefix_method and (coverage is None or not coverage.has_job_name_prefix_exclusions):
-        raise _invalid("Job-name prefix coverage lacks retained exclusion evidence.")
     if association_shape and not (
         coverage is not None and any(
             workflow.runtime_correlation is not None and workflow.runtime_correlation.scoped is not None

@@ -32,7 +32,11 @@ from upgradepilot.report_projection import project_ci_report, project_investigat
 from upgradepilot.workspace.checkpoint_store import CheckpointStore
 from upgradepilot.workspace.lifecycle_host import InvestigationWorkspaceHost
 from upgradepilot.workspace.native_boundary import encode_native_boundary, read_native_boundary
-from upgradepilot.workspace.native_codecs import JOB_NAME_PREFIX_COVERAGE_CODEC, encode_native_value
+from upgradepilot.workspace.native_codecs import (
+    JOB_NAME_PREFIX_COVERAGE_CODEC,
+    encode_native_value,
+    family_contract,
+)
 from upgradepilot.workspace.native_projection import reconstruct_ci_projection
 from upgradepilot.workspace.native_representation import NativeReconstructionError
 
@@ -292,6 +296,19 @@ class MatrixAssociationTests(unittest.TestCase):
         for version in (5, 6):
             with self.assertRaisesRegex(NativeReconstructionError, "cannot retain job-name prefix exclusions"):
                 encode_native_value("ci_coverage", coverage, version=version)
+        without_execution = replace(runtime, assessments=tuple(
+            replace(item, execution=None) for item in runtime.assessments
+        ))
+        self.assertTrue(runtime.assessments)
+        self.assertTrue(all(item.execution is not None for item in runtime.assessments))
+        payload = encode_native_value("runtime_dependency_state", without_execution, version=2)
+        downgraded = altered_record(
+            boundary, "runtime_dependency_state", codec_version=2,
+            producer_version=family_contract("runtime_dependency_state", 2).producer_version,
+            payload=payload, payload_digest=sha256(payload).hexdigest(),
+        )
+        with self.assertRaisesRegex(NativeReconstructionError, "disagree on shell execution method"):
+            reconstruct_ci_projection(downgraded, expected_target=boundary.target)
         with patch("upgradepilot.workspace.native_codecs._JOB_NAME_PREFIX_VALUES._structural_token_limit", 32):
             with self.assertRaisesRegex(NativeReconstructionError, "structural tokens"):
                 encode_native_value("ci_coverage", coverage, version=JOB_NAME_PREFIX_COVERAGE_CODEC)
