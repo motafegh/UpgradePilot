@@ -74,6 +74,12 @@ The observed default matrix display format can be retained for the reader and us
 
 Record the association basis and witness references beside the runtime ID. Source-defined display correspondence uses GitHub's factual reports. It does not independently attest the running interpreter or installed package. The coordinated mutation of all display channels in the earlier diagnostic demonstrates the provider premise the method trusts. It is not evidence that a valid unmodified MapProxy workflow has competing matches, and by itself does not veto all reported-metadata correspondence. Preserve the original diagnostic and this qualification together.
 
+#### Fixed job-name prefixes for unexpanded origins
+
+The scoped matcher can exclude an unexpanded direct steps job with a local non-scalar matrix refusal when its explicit name template starts with a qualified literal prefix incompatible with the reported name. The association still requires one existing candidate with an exact source-defined name, an independently matched literal run-step name, and reciprocal uniqueness. Every otherwise-blocking origin must be excluded. A case-only difference or a shared prefix that ends with the shorter string leaves the origin possible. The existing expanded comparisons, lifecycle checks and unresolved-source inventory retain their roles. [Implementation and installed proof](../../working-memory/2026-12-02_github-job-name-prefix-build.md)
+
+CI coverage codec v7 records the excluded source indices beside the positive association witnesses. It retains the coverage fields needed by existing shell-execution evidence and pairs with the scoped runtime codec selected for the actual runtime material. Cold recovery checks those references against the exact retained source, attempt, job, steps and otherwise-blocking origins. Older codecs retain their method semantics. The ordinary report renders the contradiction from the recorded references. Unnamed script-step display and exclusions among fully expanded but unresolved names remain outside this method.
+
 ### 6. Treat later sequential commands as a separate method extension
 
 The predecessor rule admitted a sole ordinary command and the first ordinary command of a sequential Bash/sh script. Matrix specialization alone leaves that rule intact. The method below defines the separate later-command extension.

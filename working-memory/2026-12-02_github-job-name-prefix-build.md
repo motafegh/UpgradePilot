@@ -1,0 +1,32 @@
+# Implement fixed job-name prefix exclusion for GitHub Actions
+
+December 2, 2026. This implements the [qualified design](2026-12-02_github-job-name-prefix-design.md) under the [bounded build plan](../plans/GITHUB_ACTIONS_FIXED_JOB_NAME_PREFIX_EXCLUSION_PLAN.md). Ali's doing-only direction keeps onboarding and ownership exercises in the parallel track.
+
+## Delivered behavior
+
+The production matcher preserves its comparison pairs and reciprocal candidate inventory. At the unresolved-source guard it can use a fixed explicit name prefix to rule out a local unexpanded non-scalar matrix. It requires the already unique exact source job name and a matched originally explicit run step. All otherwise-blocking sources must be excluded. Compatible or unreadable prefixes, unresolved reusable origins, duplicates, order conflicts and reciprocal rivals retain their previous guard. The original job remains in the unresolved source inventory.
+
+The association records exact source indices. The report uses the already-retained definition to display the prefix, origin and reported name next to the ordered step witnesses. The native writer selects CI coverage v7 for evidence-bearing matches and refuses to encode them through older layouts. Recovery validates the source and step references and the complete otherwise-blocking source set from the retained material. It accepts both supported scoped runtime layout pairings according to the actual shell evidence. [Matcher](../src/upgradepilot/ci/workflow_runtime_correlation.py) · [Layout](../src/upgradepilot/ci/native_scoped_codec.py) · [Recovery](../src/upgradepilot/workspace/native_workflow_association.py) · [Report projection](../src/upgradepilot/report_projection.py)
+
+An adversarial recovery check found a gap in the first installed candidate `e6632928`. A v7 checkpoint could accept runtime v2 after the runtime execution fields were removed from a scoped direct-requirements result. Recovery now derives the runtime layout requirement from the retained scoped direct-requirements basis even when the decoded execution field is absent. The final installed build refused the downgrade while retaining valid v7/runtime v2 for the case without a supported command basis. [Pairing validation](../src/upgradepilot/workspace/native_projection.py#L963)
+
+## Installed verification
+
+Built final commit `50c150646164e0c6bdd859abe5b7701c35d41752` from its clean detached Git checkout and installed it in a fresh environment. The 124 installed modules matched the commit. Installed console and module help parity and `pip check` passed. Wheel SHA-256 `0b8e078ac8844eaa552c14814a83ea8106de60eeb1b41938d1793153ef3e0a00`.
+
+All 1,229 tests discovered in the final clean checkout passed with zero skips across eight disjoint partitions. The ordinary CLI and Workspace controls used offline replay inputs.
+
+| Check | Result |
+| --- | --- |
+| Frozen provider transfer | The installed matcher associated npm lint job `141743294837` and pip push packaging jobs `141669218843` and `141669218864`. The real pip PR attempt associated only packaging jobs `143030982129` and `143030981873` with witnesses 2–9. The 18 npm test jobs and 36 other jobs in each pip attempt remain unassigned. |
+| Ordinary positive composition | The installed CLI ran against nine anonymous recorded or controlled responses and saved and reopened the report. The control reused FalkorDB's frozen PR, dependency and release inputs and substituted the workflow, run conclusions and attempt job observations. This control is not a historical FalkorDB run. Both packaging variants have a successful install step, an excluded `platform` job with prefix `Matrix tests /` and the existing exact name and ordered step facts. CI reports `supported_runtime_correlated`, with action `abstain`. The report is 223,407 bytes. |
+| New Workspace recovery | The installed ordinary Python entry persisted the same controlled transport cases to real checkpoint stores. Fresh network-isolated processes cold-recovered v7 with runtime v2 and v3, with the matcher patched to fail if rerun. They reproduced both saved job fact lists. The coverage payloads were 16,839 and 21,562 bytes. The ordinary CLI still exposes its existing report-saving route and the native test uses the supported host argument. |
+| Predecessors | Captured separate v5/runtime v2 and v6/runtime v3 controls using the prior installed product. The new reader reopened both without recomputing matches or adding exclusion facts. All ten AV-Tracer archive checksums passed, and the historical combined Workspace source and saved report both reopened. |
+| Pydantic and MapProxy | The pinned ordinary Pydantic CLI used 20 ordered responses with identical digests and reproduced the structured report apart from generated identity and times. It retained the lint dependency path, `supported_not_correlated` and `abstain`. MapProxy retained all eight associations and their existing witnesses in the installed correlation tests. |
+| Adversarial and budget controls | Duplicate or reordered rows, missing or lifecycle-label steps, overlapping and malformed source names and reusable origins withheld the affected matches. Cold recovery rejected omitted, duplicate, foreign or wrong exclusion indices, a different workflow revision, attempt and reported row, and a downgraded runtime record with missing execution. Predecessor encoding refused to drop exclusion refs. A 256-variant comparison triggered the existing work limit. Report-step omission preserved the recorded explanation, while forced report byte and native token limits failed explicitly. |
+
+The controlled ordinary report SHA-256 is `bff81801b9a4ef1b33b5cb6a1cc07785638529e6f21f149e8dfa6afe7b8e07f5`. The external attempts, installed control and recovery outputs can be reproduced from the exact inputs in the [design record](2026-12-02_github-job-name-prefix-design.md) and the controlled transport materials under `/var/tmp/upgradepilot-prefix-association-build.MO27PorJ/final`.
+
+This evidence qualifies the unexpanded-origin rule. Pydantic still has unresolved expanded core candidates and the unnamed coverage script. Qualifying a rule for either would require separate evidence and cannot follow from the three successful pip/npm transfer attempts. [Pydantic comparison](2026-11-30_pydantic-lint-runtime-origin-comparison.md) · [Provider boundary](2026-11-30_github-ci-origin-exclusion-qualification.md)
+
+`UP-SKILL:upgradepilot-build-implement` · `UP-SKILL:upgradepilot-working-memory`
