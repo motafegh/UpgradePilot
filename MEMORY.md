@@ -1,13 +1,15 @@
 # UpgradePilot Current Memory
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-02
 **Authority:** sole owner of the live project position, current blockers, selected continuation, and current learning depth. Detailed historical evidence remains in the linked cycle/evidence records; this file intentionally summarizes the current live state.
 
 **Publication cadence:** Ali explicitly authorizes committing and pushing each coherent, appropriately validated in-scope increment as work progresses. Record actual proof and remaining debt with each increment; this publication instruction does not expand the selected implementation responsibility.
 
 ## Current position
 
-**GitHub Actions job-name exclusion transferred — November 30.** The [provider and retention qualification](working-memory/2026-11-30_github-ci-origin-exclusion-qualification.md) associated one npm lint job and two pip packaging jobs using fixed name prefixes, existing positive witnesses and the reciprocal matcher. The Pydantic receipt prototype identified the required exclusion evidence and rejected eight altered records. Its unnamed run-step rule still lacks an independent provider qualification. **Next** design the fixed job-name rule and its native/report evidence on their own. Independent usefulness and representative ordinary budget work remain open.
+**GitHub Actions fixed-prefix design qualified — December 2.** The [narrow design replay](working-memory/2026-12-02_github-job-name-prefix-design.md) used only unexpanded source origins and preserved the existing reciprocal candidate relationships. It reproduced the npm and pip transfer and added two exact PR packaging matches on pip #14479. The [build plan](plans/GITHUB_ACTIONS_FIXED_JOB_NAME_PREFIX_EXCLUSION_PLAN.md) specifies native exclusion references, historical recovery, ordinary composition and report evidence. **Next** implement and verify that plan. The unnamed run-step rule and Pydantic's full association remain open, alongside independent usefulness and representative ordinary budget work.
+
+**GitHub Actions job-name exclusion transferred — November 30.** The [provider and retention qualification](working-memory/2026-11-30_github-ci-origin-exclusion-qualification.md) associated one npm lint job and two pip packaging jobs using fixed name prefixes, existing positive witnesses and the reciprocal matcher. The Pydantic receipt prototype identified the required exclusion evidence and rejected eight altered records. Its unnamed run-step rule still lacks an independent provider qualification.
 
 **Pinned Pydantic lint job association compared — November 30.** The [offline comparison](working-memory/2026-11-30_pydantic-lint-runtime-origin-comparison.md) used fixed job-name prefixes and unnamed run-step evidence together to distinguish Lint 3.12 and its successful Install dependencies step. The diagnostic report reached `supported_runtime_correlated` on the original 20 requests and retained `abstain`. The installed ordinary result remains `supported_not_correlated`.
 
