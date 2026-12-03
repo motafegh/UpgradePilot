@@ -1,13 +1,15 @@
 # UpgradePilot Current Memory
 
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-03
 **Authority:** sole owner of the live project position, current blockers, selected continuation, and current learning depth. Detailed historical evidence remains in the linked cycle/evidence records; this file intentionally summarizes the current live state.
 
 **Publication cadence:** Ali explicitly authorizes committing and pushing each coherent, appropriately validated in-scope increment as work progresses. Record actual proof and remaining debt with each increment; this publication instruction does not expand the selected implementation responsibility.
 
 ## Current position
 
-**GitHub Actions fixed-prefix exclusion delivered — December 2.** The [installed build](working-memory/2026-12-02_github-job-name-prefix-build.md) retains exclusions for unexpanded job origins in the scoped matcher, saved report and native coverage v7. npm and both pip attempts reproduced the exact associations. The controlled ordinary report and both Workspace runtime pairings preserved the basis, including refusal of a runtime downgrade. Pydantic reproduced its 20-request report with `supported_not_correlated` and `abstain`. **Next** test a row-local exclusion for Pydantic's fully expanded candidates with unresolved names while preserving reciprocal evidence. The unnamed run-step rule, independent usefulness and representative ordinary budget work remain open.
+**Pydantic expanded candidates and step witnesses compared — December 3.** The [offline comparison](working-memory/2026-12-03_pydantic-expanded-job-exclusion.md) rules out 19 expanded `core-build` slots for `Lint 3.12` while leaving `coverage-combine` possible. A separate two-witness diagnostic on the original 20 responses associates six jobs with the original reverse candidate inventory. Its report reached `supported_runtime_correlated` and preserved `no_admitted_candidate` for package state and `abstain` for action. The published product still withholds the association. **Next** qualify the two-witness premise against another exact attempt and pin which ordinary provider labels and step rows can support it. Use a retained-proof design for both exclusions only after qualification. Independent usefulness and representative ordinary budget work remain open.
+
+**GitHub Actions fixed-prefix exclusion delivered — December 2.** The [installed build](working-memory/2026-12-02_github-job-name-prefix-build.md) retains exclusions for unexpanded job origins in the scoped matcher, saved report and native coverage v7. npm and both pip attempts reproduced the exact associations. The controlled ordinary report and both Workspace runtime pairings preserved the basis, including refusal of a runtime downgrade. Pydantic reproduced its 20-request report with `supported_not_correlated` and `abstain`.
 
 **GitHub Actions fixed-prefix design qualified — December 2.** The [narrow design replay](working-memory/2026-12-02_github-job-name-prefix-design.md) used only unexpanded source origins and preserved the existing reciprocal candidate relationships. The [build plan](plans/GITHUB_ACTIONS_FIXED_JOB_NAME_PREFIX_EXCLUSION_PLAN.md) coordinates the exact PR transfer, ordinary report and native recovery proof.
 
