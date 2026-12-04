@@ -1,11 +1,13 @@
 # UpgradePilot Current Memory
 
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-05
 **Authority:** sole owner of the live project position, current blockers, selected continuation, and current learning depth. Detailed historical evidence remains in the linked cycle/evidence records; this file intentionally summarizes the current live state.
 
 **Publication cadence:** Ali explicitly authorizes committing and pushing each coherent, appropriately validated in-scope increment as work progresses. Record actual proof and remaining debt with each increment; this publication instruction does not expand the selected implementation responsibility.
 
 ## Current position
+
+**Distribution-family Python support delivered — December 5.** The [installed acceptance and publication receipt](working-memory/2026-12-05_distribution-family-python-delivery.md) separates wheel and source-distribution Requires-Python overlap/exclusion/unknown for the exact declared target. Retained FalkorDB pandas 2.2.3 → 3.1.1 shows both proposed families exclude declared Python 3.9, with aggregate evidence and abstention unchanged. Ordinary and offline report parity, historical reopen and 1,258 installed tests verified at `f3c34327`; main publication confirmed, no hosted run for the exact product revision at publication. No new acquisition, runtime/installation claim or advice admitted. This milestone is closed at its scoped evidence level; independent maintainer usefulness remains open. Ownership/learning remains separate.
 
 **Selected install evidence-gap view delivered — December 4.** The [two-case retained screen and installed comparison](working-memory/2026-12-04_selected-install-gap-delivery.md) found no independently retained exact-job executed-command-to-consumed-input witness in image-bootstrap or Pydantic. The ordinary and reopened selected report now identifies present evidence, the specific missing link and next evidence needed, without altering assessment, source or action records. Existing native-only revisions expose the gap without a report/action. All 1,256 installed tests passed at `db66c7e9`; no hosted run for that revision at publication. No new acquisition, peer checker, runtime proof or advice admission. Further runtime input provenance requires an independently retained step/input witness; otherwise select a distinct concrete reviewer evidence gap. Ownership/learning remains separate.
 
