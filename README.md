@@ -140,6 +140,12 @@ action results are not strengthened. This opt-in performs no selected source loo
 ordinary exact-head CI runs exist or its run inventory is unresolved. The caller/signature
 profile's independent sampled-Python selection is unchanged.
 
+The **Selected install evidence gap** view distinguishes retained source and static
+declarations from missing exact run/job/step-to-consumed-input evidence. It names
+the next evidence needed based on the recorded refusal or declaration, not a
+maintainer action. The same view is available on reopening an existing selected
+report or Workspace revision without refreshing or changing the recorded evidence.
+
 #### Retain the selected observation in Workspace
 
 To preserve the ordinary selected-workflow report and its typed source observation in
