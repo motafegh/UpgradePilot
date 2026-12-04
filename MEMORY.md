@@ -1,13 +1,15 @@
 # UpgradePilot Current Memory
 
-**Last updated:** 2026-12-03
+**Last updated:** 2026-12-04
 **Authority:** sole owner of the live project position, current blockers, selected continuation, and current learning depth. Detailed historical evidence remains in the linked cycle/evidence records; this file intentionally summarizes the current live state.
 
 **Publication cadence:** Ali explicitly authorizes committing and pushing each coherent, appropriately validated in-scope increment as work progresses. Record actual proof and remaining debt with each increment; this publication instruction does not expand the selected implementation responsibility.
 
 ## Current position
 
-**CI step-witness transfer checked — December 3.** The [four exact replays](working-memory/2026-12-03_ci-step-witness-transfer.md) reproduced six diagnostic associations on a second Pydantic revision in the same workflow family. A newer tag-based Pydantic run and the FastAPI and Pydantic Settings contrasts yielded zero new associations. The current REST step rows and runner fallback leave production label provenance unresolved. Defer the combined matcher extension pending a qualifying outside workflow or stronger source-to-step identity. **Next** measure representative ordinary acquisition cost, evidence yield and partial failure across contrasting workloads before deciding aggregate limits. Independent maintainer usefulness remains open pending eligible reviewers.
+**Ordinary acquisition and partial evidence compared — December 4.** The [five exact replay workloads, two live runs and nine failure controls](working-memory/2026-12-04_ordinary-acquisition-and-partial-evidence.md) distinguish request count, decoded bytes and saved evidence. The fresh Pydantic GitHub jobs request failed with 502 after 1,773,756 decoded bytes. The ordinary CLI produced only the error. An explicit Workspace replay preserved the exact dependency transition and unevaluated CI. **Next** implement the [bounded partial-report plan](plans/ORDINARY_REPORT_RECOVERY_AFTER_CI_ACQUISITION_FAILURE_PLAN.md) to preserve verified ordinary evidence after an independent CI branch fails. Aggregate policy stays deferred. One anonymous selected-step log probe supplied no new matcher evidence. Independent maintainer usefulness remains open pending eligible reviewers.
+
+**CI step-witness transfer checked — December 3.** The [four exact replays](working-memory/2026-12-03_ci-step-witness-transfer.md) reproduced six diagnostic associations on a second Pydantic revision in the same workflow family. A newer tag-based Pydantic run and the FastAPI and Pydantic Settings contrasts yielded zero new associations. The current REST step rows and runner fallback leave production label provenance unresolved. Defer the combined matcher extension pending a qualifying outside workflow or stronger source-to-step identity.
 
 **Pydantic expanded candidates and step witnesses compared — December 3.** The [offline comparison](working-memory/2026-12-03_pydantic-expanded-job-exclusion.md) rules out 19 expanded `core-build` slots for `Lint 3.12` while leaving `coverage-combine` possible. A separate two-witness diagnostic on the original 20 responses associates six jobs with the original reverse candidate inventory. Its report reached `supported_runtime_correlated` and preserved `no_admitted_candidate` for package state and `abstain` for action. The published product still withholds the association.
 

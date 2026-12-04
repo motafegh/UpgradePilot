@@ -1,0 +1,849 @@
+{
+  "baselines": {
+    "falkordb": {
+      "action": "abstain",
+      "assessments": 17,
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 2562,
+          "requests": 1
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 28870,
+          "requests": 2
+        },
+        "github-ci-workflow": {
+          "decoded_bytes": 2321,
+          "requests": 1
+        },
+        "github-other": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        }
+      },
+      "case": [
+        "FalkorDB/migrate-neo4j-falkordb",
+        "29",
+        "5033cecb19be9dd9393695a41b90c212a70943dd",
+        "1f114dc971b29d6b93177c1bf8144078b2b7bb47"
+      ],
+      "changed_response": null,
+      "decoded_bytes": 267452,
+      "exit": 0,
+      "finding_count": 11,
+      "index_sha256": "6d7ed47e14686c020d1fca142a78771cb442bd2a6a591fa82ae2c5b679fd6223",
+      "offline_samples_seconds": [
+        0.032344,
+        0.033597,
+        0.033487
+      ],
+      "outcomes": [],
+      "report_bytes": 194215,
+      "report_sha256": "0ef0173f567418247304d925b51ae89132f4099cb79a5ef54b036e2a1d8c15d2",
+      "report_sources": 26,
+      "requests": 9,
+      "seconds": 0.033487,
+      "states": {
+        "ci": "no_successful_ci",
+        "ci-workflow-1": "no_successful_ci",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "evaluated",
+        "upstream-repository": "ambiguous_source"
+      }
+    },
+    "httpx": {
+      "action": "abstain",
+      "assessments": 13,
+      "by_stage": {
+        "github-ci-runs": {
+          "decoded_bytes": 36,
+          "requests": 1
+        },
+        "github-other": {
+          "decoded_bytes": 59713,
+          "requests": 3
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 18228,
+          "requests": 2
+        },
+        "pypi-provenance": {
+          "decoded_bytes": 0,
+          "requests": 2
+        }
+      },
+      "case": [
+        "Aidan-Wallace/kubernetes-dashboard-token-api",
+        "20",
+        "b065646e4b7b894964567950f9ad770b02c136c2",
+        "391508134b083b8f54461c0b576e8f7985c6ecb4"
+      ],
+      "changed_response": null,
+      "decoded_bytes": 77977,
+      "exit": 0,
+      "finding_count": 6,
+      "index_sha256": "34fb9393349bf001b4a83bc34e53de0542e1f4d3295f6490412b86e954c9cda2",
+      "offline_samples_seconds": [
+        0.014387,
+        0.017136,
+        0.01513
+      ],
+      "outcomes": [
+        [
+          7,
+          404
+        ],
+        [
+          8,
+          404
+        ]
+      ],
+      "report_bytes": 50663,
+      "report_sha256": "0d187df1a7406d3829f0ff70b7ed84709e5452264a405d2a355bc86d25bca04f",
+      "report_sources": 17,
+      "requests": 8,
+      "seconds": 0.01513,
+      "states": {
+        "ci": "no_successful_ci",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "no_admitted_candidate",
+        "upstream-repository": "source_unavailable"
+      }
+    },
+    "mapproxy": {
+      "action": "abstain",
+      "assessments": 35,
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 19884,
+          "requests": 1
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 26286,
+          "requests": 2
+        },
+        "github-ci-workflow": {
+          "decoded_bytes": 10918,
+          "requests": 1
+        },
+        "github-other": {
+          "decoded_bytes": 141916,
+          "requests": 7
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 125268,
+          "requests": 3
+        },
+        "pypi-provenance": {
+          "decoded_bytes": 19776,
+          "requests": 2
+        }
+      },
+      "case": [
+        "mapproxy/mapproxy",
+        "1559",
+        "a6507dd0dba671e48d303a74f7a5575dadf7fd76",
+        "ac01b8901935bfc16a0195277b4aec1c43275897"
+      ],
+      "changed_response": null,
+      "decoded_bytes": 344048,
+      "exit": 0,
+      "finding_count": 25,
+      "index_sha256": "0e39c5935f6ca4d296cf802e57a7eec44ca4c72d7ca185213e1c53def6580a29",
+      "offline_samples_seconds": [
+        0.121513,
+        0.113426,
+        0.118633
+      ],
+      "outcomes": [],
+      "report_bytes": 314500,
+      "report_sha256": "8851f1562fc5ba2d8846b0c6af68db38d0385769f6529098828974b96e30fa49",
+      "report_sources": 54,
+      "requests": 16,
+      "seconds": 0.118633,
+      "states": {
+        "ci": "supported_runtime_correlated",
+        "ci-workflow-1": "supported_runtime_correlated",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "evaluated",
+        "upstream-repository": "available"
+      }
+    },
+    "opencv": {
+      "action": "abstain",
+      "assessments": 13,
+      "by_stage": {
+        "github-ci-runs": {
+          "decoded_bytes": 36,
+          "requests": 1
+        },
+        "github-other": {
+          "decoded_bytes": 48864,
+          "requests": 3
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 63100,
+          "requests": 2
+        },
+        "pypi-provenance": {
+          "decoded_bytes": 0,
+          "requests": 7
+        }
+      },
+      "case": [
+        "carla-simulator/scenario_runner",
+        "1111",
+        "7758d066080f180f8296887ed89b7c723a54706a",
+        "f32ad2d23a9abee47c566dfbed2b822d953a09e2"
+      ],
+      "changed_response": null,
+      "decoded_bytes": 112000,
+      "exit": 0,
+      "finding_count": 7,
+      "index_sha256": "8a62a31c0c8ceefa34dc0bfd270d23ce94d2da3c4db72e996ad6e42eafbe8b43",
+      "offline_samples_seconds": [
+        0.021396,
+        0.019429,
+        0.026309
+      ],
+      "outcomes": [
+        [
+          7,
+          404
+        ],
+        [
+          8,
+          404
+        ],
+        [
+          9,
+          404
+        ],
+        [
+          10,
+          404
+        ],
+        [
+          11,
+          404
+        ],
+        [
+          12,
+          404
+        ],
+        [
+          13,
+          404
+        ]
+      ],
+      "report_bytes": 85508,
+      "report_sha256": "d602c2e3914e1a21f792f6f71b5eafdfd2fa5d38f12d6f0c9c37fc8a40770bf1",
+      "report_sources": 18,
+      "requests": 13,
+      "seconds": 0.021396,
+      "states": {
+        "ci": "no_successful_ci",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "no_admitted_candidate",
+        "upstream-repository": "source_unavailable"
+      }
+    },
+    "pydantic": {
+      "action": "abstain",
+      "assessments": 236,
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 196256,
+          "requests": 3
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 75958,
+          "requests": 4
+        },
+        "github-ci-workflow": {
+          "decoded_bytes": 122069,
+          "requests": 3
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 104912,
+          "requests": 4
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 261809,
+          "requests": 2
+        },
+        "pypi-provenance": {
+          "decoded_bytes": 19595,
+          "requests": 2
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": null,
+      "decoded_bytes": 2408351,
+      "exit": 0,
+      "finding_count": 9,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "offline_samples_seconds": [
+        2.994606,
+        2.973973,
+        2.970747
+      ],
+      "outcomes": [],
+      "report_bytes": 1926932,
+      "report_sha256": "05eb7ec01b9c1d8fb267cddf17c771590bf5200f58a68e76c73ad497ccd05871",
+      "report_sources": 246,
+      "requests": 20,
+      "seconds": 2.973973,
+      "states": {
+        "ci": "supported_not_correlated",
+        "ci-workflow-1": "supported_not_correlated",
+        "ci-workflow-2": "unresolved",
+        "ci-workflow-3": "no_successful_ci",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "no_admitted_candidate",
+        "upstream-repository": "identity_mismatch"
+      }
+    }
+  },
+  "controls": {
+    "ci-first-jobs-502": {
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 0,
+          "requests": 1
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 37998,
+          "requests": 1
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 91246,
+          "requests": 3
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        7,
+        502
+      ],
+      "console": "Acquisition failed.\nReason: http_error\nDetail: GitHub returned HTTP 502 while acquiring workflow-job evidence.\nHTTP status: 502",
+      "decoded_bytes": 1756996,
+      "exit": 3,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          7,
+          502
+        ]
+      ],
+      "requests": 7,
+      "seconds": 0.079565
+    },
+    "ci-list-502": {
+      "by_stage": {
+        "github-ci-runs": {
+          "decoded_bytes": 0,
+          "requests": 1
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 91246,
+          "requests": 3
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        6,
+        502
+      ],
+      "console": "Acquisition failed.\nReason: http_error\nDetail: GitHub returned HTTP 502 while acquiring workflow-run evidence.\nHTTP status: 502",
+      "decoded_bytes": 1718998,
+      "exit": 3,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          6,
+          502
+        ]
+      ],
+      "requests": 6,
+      "seconds": 0.078344
+    },
+    "ci-second-jobs-502": {
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 161482,
+          "requests": 2
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 37998,
+          "requests": 1
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 91246,
+          "requests": 3
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        8,
+        502
+      ],
+      "console": "Acquisition failed.\nReason: http_error\nDetail: GitHub returned HTTP 502 while acquiring workflow-job evidence.\nHTTP status: 502",
+      "decoded_bytes": 1918478,
+      "exit": 3,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          8,
+          502
+        ]
+      ],
+      "requests": 8,
+      "seconds": 0.088482
+    },
+    "identity-502": {
+      "by_stage": {
+        "github-other": {
+          "decoded_bytes": 0,
+          "requests": 1
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        1,
+        502
+      ],
+      "console": "Acquisition failed.\nReason: http_error\nDetail: GitHub returned HTTP 502 while acquiring pull-request evidence.\nHTTP status: 502",
+      "decoded_bytes": 0,
+      "exit": 3,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          1,
+          502
+        ]
+      ],
+      "requests": 1,
+      "seconds": 0.00084
+    },
+    "old-429": {
+      "action": "abstain",
+      "assessments": 236,
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 196256,
+          "requests": 3
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 75958,
+          "requests": 4
+        },
+        "github-ci-workflow": {
+          "decoded_bytes": 122069,
+          "requests": 3
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 104912,
+          "requests": 4
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 4056,
+          "requests": 2
+        },
+        "pypi-provenance": {
+          "decoded_bytes": 19595,
+          "requests": 2
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        19,
+        429
+      ],
+      "decoded_bytes": 2150598,
+      "exit": 0,
+      "finding_count": 7,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          19,
+          429
+        ]
+      ],
+      "report_bytes": 1920345,
+      "report_sha256": "b2336ac8ad119c8ee1a04620ed819f3f3d866697b955e43937c0ff4a0f5c08c0",
+      "report_sources": 246,
+      "requests": 20,
+      "seconds": 2.916898,
+      "states": {
+        "ci": "supported_not_correlated",
+        "ci-workflow-1": "supported_not_correlated",
+        "ci-workflow-2": "unresolved",
+        "ci-workflow-3": "no_successful_ci",
+        "dependency": "supported",
+        "old-package": "acquisition_failed",
+        "package": "available",
+        "runtime": "no_admitted_candidate",
+        "upstream-repository": "identity_mismatch"
+      }
+    },
+    "proposed-429": {
+      "action": "abstain",
+      "assessments": 236,
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 196256,
+          "requests": 3
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 75958,
+          "requests": 4
+        },
+        "github-ci-workflow": {
+          "decoded_bytes": 122069,
+          "requests": 3
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 104912,
+          "requests": 4
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 0,
+          "requests": 1
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        18,
+        429
+      ],
+      "decoded_bytes": 2126947,
+      "exit": 0,
+      "finding_count": 6,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          18,
+          429
+        ]
+      ],
+      "report_bytes": 1915696,
+      "report_sha256": "ee365fe2d099f42796143203ee709619bca65c56ed87597e5d71e61973bcccb3",
+      "report_sources": 245,
+      "requests": 17,
+      "seconds": 2.872696,
+      "states": {
+        "ci": "supported_not_correlated",
+        "ci-workflow-1": "supported_not_correlated",
+        "ci-workflow-2": "unresolved",
+        "ci-workflow-3": "no_successful_ci",
+        "dependency": "supported",
+        "old-package": "not evaluated",
+        "package": "acquisition_failed",
+        "runtime": "no_admitted_candidate",
+        "upstream-repository": "not evaluated"
+      }
+    },
+    "small-ci-jobs-502": {
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 0,
+          "requests": 1
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 14453,
+          "requests": 1
+        },
+        "github-other": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        }
+      },
+      "case": [
+        "FalkorDB/migrate-neo4j-falkordb",
+        "29",
+        "5033cecb19be9dd9393695a41b90c212a70943dd",
+        "1f114dc971b29d6b93177c1bf8144078b2b7bb47"
+      ],
+      "changed_response": [
+        5,
+        502
+      ],
+      "console": "Acquisition failed.\nReason: http_error\nDetail: GitHub returned HTTP 502 while acquiring workflow-job evidence.\nHTTP status: 502",
+      "decoded_bytes": 68174,
+      "exit": 3,
+      "index_sha256": "6d7ed47e14686c020d1fca142a78771cb442bd2a6a591fa82ae2c5b679fd6223",
+      "outcomes": [
+        [
+          5,
+          502
+        ]
+      ],
+      "requests": 5,
+      "seconds": 0.003364
+    },
+    "workflow-404": {
+      "action": "abstain",
+      "assessments": 89,
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 196256,
+          "requests": 3
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 75958,
+          "requests": 4
+        },
+        "github-ci-workflow": {
+          "decoded_bytes": 51070,
+          "requests": 3
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 104912,
+          "requests": 4
+        },
+        "pypi-metadata": {
+          "decoded_bytes": 261809,
+          "requests": 2
+        },
+        "pypi-provenance": {
+          "decoded_bytes": 19595,
+          "requests": 2
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        13,
+        404
+      ],
+      "decoded_bytes": 2337352,
+      "exit": 0,
+      "finding_count": 9,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          13,
+          404
+        ]
+      ],
+      "report_bytes": 506319,
+      "report_sha256": "75ef0fb3d2b632ab35fd67f9ba20de24ce7449230130b92face34adc1c044d8d",
+      "report_sources": 99,
+      "requests": 20,
+      "seconds": 0.592294,
+      "states": {
+        "ci": "unresolved",
+        "ci-workflow-1": "unresolved",
+        "ci-workflow-2": "unresolved",
+        "ci-workflow-3": "no_successful_ci",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "no_admitted_candidate",
+        "upstream-repository": "identity_mismatch"
+      }
+    },
+    "workflow-502": {
+      "by_stage": {
+        "github-ci-jobs": {
+          "decoded_bytes": 196256,
+          "requests": 3
+        },
+        "github-ci-runs": {
+          "decoded_bytes": 50592,
+          "requests": 2
+        },
+        "github-ci-workflow": {
+          "decoded_bytes": 0,
+          "requests": 1
+        },
+        "github-lockfile": {
+          "decoded_bytes": 1627752,
+          "requests": 2
+        },
+        "github-other": {
+          "decoded_bytes": 104912,
+          "requests": 4
+        }
+      },
+      "case": [
+        "pydantic/pydantic",
+        "14439",
+        "534703a871c301c18bbce3e9eb879ee4496e4920",
+        "374377a6bc22a062469dc13fa8b2ef77f32bad83"
+      ],
+      "changed_response": [
+        13,
+        502
+      ],
+      "console": "Acquisition failed.\nReason: http_error\nDetail: GitHub returned HTTP 502 while acquiring repository-file evidence.\nHTTP status: 502",
+      "decoded_bytes": 1979512,
+      "exit": 3,
+      "index_sha256": "938d0c2c88a524bf08bb95a8a978af62cb27e96e57ce49fbb63901fe422b4c4d",
+      "outcomes": [
+        [
+          13,
+          502
+        ]
+      ],
+      "requests": 12,
+      "seconds": 0.081555
+    }
+  },
+  "explicit_workspace_replay": {
+    "historical_attempts": 8,
+    "historical_decoded_bytes": 1773756,
+    "open_workspace_exit": 0,
+    "retained_families": {
+      "caller_signature_comparison": "not_evaluated",
+      "caller_signature_sources": "not_evaluated",
+      "ci_coverage": "not_evaluated",
+      "ci_inputs": "not_evaluated",
+      "investigation_inputs": "recorded",
+      "pull_request_description": "recorded",
+      "python_support_post_assessment": "not_evaluated",
+      "python_support_pre_assessment": "not_evaluated",
+      "python_support_selection": "not_evaluated",
+      "runtime_dependency_state": "not_evaluated",
+      "target_python": "not_evaluated",
+      "target_relevance": "not_evaluated",
+      "upstream_authority": "not_evaluated",
+      "upstream_support_drop": "not_evaluated"
+    }
+  },
+  "live": {
+    "falkordb": {
+      "action": "abstain",
+      "cli_exit": 0,
+      "contract_sha256": "4d4d815dddd818ba5714c739212ecfddbe07dfab722d689360b69b174c3319f2",
+      "decoded_bytes": 267452,
+      "dependency_matches": true,
+      "driver_sha256": "ad213a8ef5be9aa2cd9cb19d4f5e92e9da4512a1c37f5de151ab6b709c63709d",
+      "identity": {
+        "author": "dependabot[bot]",
+        "base_ref": "main",
+        "base_sha": "5033cecb19be9dd9393695a41b90c212a70943dd",
+        "head_ref": "dependabot/pip/pandas-3.1.1",
+        "head_sha": "1f114dc971b29d6b93177c1bf8144078b2b7bb47",
+        "merged": "false",
+        "old_version": "2.2.3",
+        "package": "pandas",
+        "proposed_version": "3.1.1",
+        "pull_number": "29",
+        "repository": "FalkorDB/migrate-neo4j-falkordb",
+        "state": "open",
+        "title": "Bump pandas from 2.2.3 to 3.1.1"
+      },
+      "monotonic_seconds": 4.618169465000392,
+      "observer_sha256": "3d1e565aae2ea98a388f0bfb40a91667cef0a1b1a80bfd43e47369a06552ac5b",
+      "outcome": "cli_returned",
+      "report_sha256": "6a2e37482f595db8f66fc601913ab4db16f0bd06e7750e340643922700d422b4",
+      "requests": 9,
+      "source_index_sha256": "6d7ed47e14686c020d1fca142a78771cb442bd2a6a591fa82ae2c5b679fd6223",
+      "verified_installed_module_count": 124,
+      "wall_interval_seconds": 4.618169784545898
+    },
+    "pydantic": {
+      "cli_exit": 3,
+      "contract_sha256": "a62fd0d55ecb82a8e61ca1ec2438de12e475681651f08b9bd0ca1a7a86b57306",
+      "decoded_bytes": 1773756,
+      "driver_sha256": "ad213a8ef5be9aa2cd9cb19d4f5e92e9da4512a1c37f5de151ab6b709c63709d",
+      "monotonic_seconds": 16.165261091999128,
+      "observer_sha256": "3d1e565aae2ea98a388f0bfb40a91667cef0a1b1a80bfd43e47369a06552ac5b",
+      "outcome": "cli_returned",
+      "requests": 8,
+      "source_index_sha256": "962fe334cfe8dcb6d9b58c72dbf4789199da8949fee6444490af59b29ac878e4",
+      "terminal_stage": "main_run_workflow_jobs",
+      "terminal_status": 502,
+      "verified_installed_module_count": 124,
+      "wall_interval_seconds": 19.1194908618927
+    }
+  },
+  "product_commit": "50c150646164e0c6bdd859abe5b7701c35d41752",
+  "verification": {
+    "exact_selected_step_log_anonymous_status": 403,
+    "original_ci_dependency_runtime_assessments_equal_on_both_pypi_429_controls": true
+  }
+}

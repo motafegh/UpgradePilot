@@ -1,0 +1,20 @@
+# Preserve verified ordinary report evidence after CI acquisition failure
+
+## Responsibility
+
+A supported public dependency-update investigation with a verified PR identity and dependency transition can lose its normal report when GitHub fails during CI acquisition. Preserve the established dependency evidence and independently available package evidence in an explicitly partial ordinary report. Identify where CI acquisition stopped and show which CI and runtime conclusions are unavailable. The observed failure and explicit Workspace recovery establish the existing delivery gap. [Acquisition and recovery measurements](../working-memory/2026-12-04_ordinary-acquisition-and-partial-evidence.md) · [Decision model](../docs/specifications/UPGRADEPILOT_PRODUCT_DECISION_MODEL_SPECIFICATION.md#4-accepted-reasoning-spine)
+
+## Build sequence
+
+1. Trace the existing CI acquisition failure through input preparation, result composition and report projection. Admit the verified input boundary before converting an in-scope transport failure into a scoped CI acquisition outcome. Preserve the failing operation, provider reason and status if present. Keep initial PR admission, revision mismatch, inconsistent provider identities, native reconstruction and programming failures on their existing refusal paths.
+2. Keep completed exact material that can be validated and described without a complete inventory. Record explicit incompleteness when a partial page or an uncommitted CI result supplies no reusable observation. Derive job-level conclusions only from an independently supported exact scope. A transport failure establishes that acquisition stopped at the recorded operation.
+3. Let independently admissible package lookups proceed from the exact transition, reusing current typed package failures. Withhold evaluations that require unavailable CI input. Preserve the distinction between declared dependency consumption, CI execution and installed package state. Carry precise branch state through the existing report and recovery owners. Use the existing maintainer evaluation to explain abstention.
+4. Validate the public result and exit contract in the CLI and README. Prefer retaining the acquisition-failure exit code for a degraded report issued on this formerly fatal path so automation still sees an acquisition error. Make it clear that a saved partial report can accompany that exit. Route serialization or save errors through their own exit semantics. Compare existing `--open-report` and explicit Workspace behavior before adding any option or surface. Update the report or native method owner if the final implementation requires a new persisted discriminator.
+
+## Verification
+
+- Reproduce the frozen live Pydantic 502 with a second run already observed and the FalkorDB first-job 502 control through the normal installed CLI. Verify the exact transition, the provider failure and the available release evidence in the displayed and reopened report. The live failure ledger ends at the 502, so any later package response used for a recovery control must be labeled as a separately retained input. Preserve the failed invocation's identity and error reasoning.
+- Contrast a failed first PR read, a moved or mismatched revision, and malformed/inconsistent scoped inputs. Each must preserve its existing refusal. Contrast the exact workflow 404 and both PyPI 429 directions. Add a combined CI and release failure control so one unavailable branch cannot appear complete because another branch reports its own outcome.
+- Recheck completed FalkorDB, MapProxy and Pydantic runs, older saved reports, and explicitly stored Workspace checkpoints through their ordinary entry points. Use a fresh process for offline opens. Verify the successful controls reproduce their comparisons and actions. Verify historical checkpoint placeholders still read as CI not evaluated.
+
+The increment targets observed CI transport failures and their deliverable. Use existing acquisition caps during qualification. Whole-run budget policy, retry policy, broader CI syntax and an automatic action remain separately owned decisions.
