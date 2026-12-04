@@ -140,6 +140,27 @@ action results are not strengthened. This opt-in performs no selected source loo
 ordinary exact-head CI runs exist or its run inventory is unresolved. The caller/signature
 profile's independent sampled-Python selection is unchanged.
 
+#### Retain the selected observation in Workspace
+
+To preserve the ordinary selected-workflow report and its typed source observation in
+the existing Workspace store, add `--workspace-store "$run_dir/workspace"` to the
+command above. Use an owner-only scratch directory outside Git. This is only available
+with an explicit selected workflow/job (or the existing caller/signature profiles).
+The command prints the confirmed revision and exact reopen command. For example:
+
+```bash
+upgradepilot --open-workspace "$run_dir/workspace" --revision REVISION_ID
+upgradepilot --open-workspace "$run_dir/workspace" --revision REVISION_ID --show-source SOURCE_ID
+```
+
+Use the revision and source IDs from that invocation. Reopening does not refresh or
+re-evaluate the evidence. A selected declaration or refusal can have original text
+retained; when text was unavailable or not read, the exact locator and refusal reason
+remain and source inspection is unavailable. An earlier revision with the native
+selection but no delivered ordinary report exposes only the selected evidence, not
+an action. Neither route proves actual checkout, execution, consumption, installation,
+resolution or advice. The ordinary report/action is preserved, not re-synthesized.
+
 ### Configure the conditional semantic provider
 
 A real investigation reads public GitHub/PyPI/upstream evidence. When sufficient upstream evidence activates Python-support semantic extraction, it calls the local provider configured in [the extractor](src/upgradepilot/upstream/support_drop_extractor.py):
