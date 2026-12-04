@@ -680,6 +680,44 @@ source = {{ registry = "https://pypi.org/simple" }}
         partial = _assert_ci_parity(self, investigation)
         self.assertIn("supported_not_correlated", render_ci_report(partial))
 
+    def test_opening_points_from_recorded_ci_gap_to_same_head_attempt_facts(self):
+        for command, state in (
+            ("python -m pip install -r requirements.txt", "supported_not_correlated"),
+            ("python -m pytest", "unresolved"),
+        ):
+            with self.subTest(state=state):
+                harness = _Harness()
+                harness.set_workflow(
+                    "jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    "      - uses: actions/checkout@v4\n"
+                    f"      - run: {command}\n"
+                )
+                encoded = encode_report(project_investigation_report(_run(harness, _dependency())))
+                report = decode_report(encoded)
+                self.assertEqual(encode_report(report), encoded)
+                ci = next(item for item in report.assessments if item.assessment_id == "ci")
+                source, = (item for item in report.sources if item.kind == "workflow_execution")
+                self.assertEqual(ci.state, state)
+                self.assertIn(source.source_id, ci.source_ids)
+                self.assertIn("Run: 101", render_report_facts(report, source.source_id))
+
+                display = render_investigation_report(report, saved=True)
+                opening, detail = display.split("Detailed evidence and action status\n", 1)
+                self.assertIn(f"CI dependency evidence\n{ci.detail}", opening)
+                self.assertIn(f"Saved attempt sources are {source.source_id}.", opening)
+                self.assertIn("Recorded maintainer action: abstain", opening)
+                self.assertIn(f"CI dependency coverage: {state}", detail)
+
+                foreign = replace(source, identity=tuple(
+                    replace(fact, value="f" * 40) if fact.name == "head_sha" else fact
+                    for fact in source.identity
+                ))
+                for unavailable in (foreign, replace(source, retention="reference_only")):
+                    alternate = replace(report, sources=tuple(
+                        unavailable if item == source else item for item in report.sources
+                    ))
+                    self.assertNotIn("\nCI dependency evidence\n", render_investigation_report(alternate))
+
     def test_multiline_ci_facts_keep_command_boundaries_in_both_reports(self):
         harness = _Harness()
         harness.set_workflow(

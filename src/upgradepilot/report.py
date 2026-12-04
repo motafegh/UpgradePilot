@@ -123,7 +123,7 @@ def render_investigation_report(
         (
             f"Report: {report.report_id}",
             f"Generated at: {report.generated_at}",
-            f"Recorded generator version: {report.generator_version}; renderer version: 17",
+            f"Recorded generator version: {report.generator_version}; renderer version: 18",
             f"Product version: {report.product_version or 'not recorded'}",
         )
     )
@@ -195,6 +195,8 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     sections.extend(_ci_command_overview(report, ci))
     reported_steps = _ci_reported_step_overview(report, ci)
     sections.extend(reported_steps)
+    ci_gap = _ci_dependency_gap_overview(report, ci) if not reported_steps else []
+    sections.extend(ci_gap)
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)
     artifact = assessments.get("artifact-candidate")
@@ -224,7 +226,7 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     if not sections:
         return []
     action_line = f"Recorded maintainer action: {report.action.state}"
-    if (python_compatibility or reported_steps) and action_line not in sections:
+    if (python_compatibility or reported_steps or ci_gap) and action_line not in sections:
         sections.append(action_line)
     return [
         "", "Review at a glance",
@@ -232,6 +234,43 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
         *sections,
         "", "Detailed evidence and action status",
     ]
+
+
+def _ci_dependency_gap_overview(
+    report: InvestigationReport, ci: ReportAssessment | None,
+) -> list[str]:
+    """Surface the recorded coverage limit with inspectable attempts at the report head."""
+    if ci is None or ci.owner != "ci.dependency_exercise" or ci.status != "available":
+        return []
+    if (ci.state, ci.reason) not in {
+        ("supported_not_correlated", "successful_exact_head_ci_with_static_dependency_consumption"),
+        ("unresolved", "dependency_consumption_not_established"),
+    }:
+        return []
+
+    head = next((fact.value for fact in report.identity if fact.name == "head_sha"), None)
+    if not head:
+        return []
+    refs = set(ci.source_ids)
+    attempts = [
+        source.source_id for source in report.sources
+        if source.source_id in refs
+        and (source.kind, source.retention) == ("workflow_execution", "selected_facts")
+        and any(fact.name == "head_sha" and fact.value == head for fact in source.identity)
+    ]
+    if not attempts:
+        return []
+
+    displayed = ", ".join(attempts[:3])
+    lines = [
+        "", "CI dependency evidence", ci.detail,
+        "Inspect one captured attempt with --open-report PATH --show-facts SOURCE_ID.",
+        f"Saved attempt sources include {displayed}." if len(attempts) > 3
+        else f"Saved attempt sources are {displayed}.",
+    ]
+    if len(attempts) > 3:
+        lines.append("More captured attempts are listed in the detailed evidence sources.")
+    return lines
 
 
 def _ci_reported_step_overview(report: InvestigationReport, ci: ReportAssessment | None) -> list[str]:

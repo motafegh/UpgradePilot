@@ -163,6 +163,8 @@ In new ordinary reports, each available exact package source shows what PyPI ret
 
 When a saved or new report has a complete group of exact successful CI command observations that share the same reason for leaving the pip environment unresolved, its opening summarizes the command, jobs and steps, and points to their saved facts. The detailed CI and package-state assessments remain accessible.
 
+When exact-head CI evidence leaves dependency consumption unestablished or leaves a static consumption finding uncorrelated to runtime, the opening shows the recorded coverage limit and points to inspectable saved attempts at that head.
+
 Saving never replaces an existing destination. Reopening validates the file and displays the original report identity, generation time and examined revisions without GitHub/model requests. It cannot be combined with investigation or authentication arguments. Obtain a new investigation to examine later CI or repository changes. Generation time does not substitute for missing source-acquisition times.
 
 If CI acquisition fails after the exact dependency transition is established, the ordinary CLI prints a partial investigation report and saves it when `--save-report` is supplied. The report retains the verified transition, any fully acquired attempt job lists, and the available exact release metadata. It shows where CI acquisition stopped and leaves CI coverage and runtime package state unevaluated. This outcome still returns **exit 3**. An offline open succeeds when the saved report validates.
