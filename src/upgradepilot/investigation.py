@@ -68,7 +68,7 @@ from .impact.python_support import (
     evaluate_python_support_drop_impact,
     select_python_support_drop_investigation,
 )
-from .investigation_inputs import acquire_dependency_inputs, prepare_ci_evidence
+from .investigation_inputs import CIAcquisitionError, acquire_dependency_inputs, prepare_ci_evidence
 from .pypi.release import (
     PackageReleaseEvidence,
     PackageReleaseIndexEvidence,
@@ -185,6 +185,7 @@ class PublicPullRequestInvestigation:
     ci_workflow_inputs: tuple[WorkflowDependencyCoverageInput, ...] = ()
     proposed_file_python: FilePythonDeclarations | None = None
     old_file_python: FilePythonDeclarations | None = None
+    ci_acquisition_error: CIAcquisitionError | None = None
 
 
 def investigate_public_pull_request(
@@ -285,6 +286,7 @@ def investigate_public_pull_request(
     target_python_result: TargetPythonEvidence | None = None
     workflow_evidence: tuple[tuple[WorkflowRun, tuple[WorkflowJob, ...]], ...] = ()
     coverage_inputs: tuple[WorkflowDependencyCoverageInput, ...] = ()
+    ci_acquisition_error: CIAcquisitionError | None = None
     ci_coverage_result: DependencyCICoverageResult | None = None
     runtime_dependency_state_result: RuntimeDependencyStateResult | None = None
     package_result: PackageReleaseResult | None = None
@@ -318,16 +320,21 @@ def investigate_public_pull_request(
     python_support_drop_impact_result: PythonSupportDropImpactAssessment | None = None
 
     if isinstance(dependency_result, DependencyVersionChange):
-        prepared_ci = prepare_ci_evidence(
-            acquired_inputs, actions_client, repository_client
-        )
-        workflow_evidence = prepared_ci.workflow_evidence
-        coverage_inputs = prepared_ci.inputs
-        ci_coverage_result = prepared_ci.coverage
-        runtime_dependency_state_result = prepared_ci.runtime
-        native_capture.capture_ci(
-            prepared_ci.inputs, ci_coverage_result, runtime_dependency_state_result
-        )
+        try:
+            prepared_ci = prepare_ci_evidence(
+                acquired_inputs, actions_client, repository_client
+            )
+        except CIAcquisitionError as error:
+            ci_acquisition_error = error
+            workflow_evidence = error.observed_attempts
+        else:
+            workflow_evidence = prepared_ci.workflow_evidence
+            coverage_inputs = prepared_ci.inputs
+            ci_coverage_result = prepared_ci.coverage
+            runtime_dependency_state_result = prepared_ci.runtime
+            native_capture.capture_ci(
+                prepared_ci.inputs, ci_coverage_result, runtime_dependency_state_result
+            )
 
         package_result = package_client.get_release(
             dependency_result.package,
@@ -362,7 +369,7 @@ def investigate_public_pull_request(
             wheel_candidate = isinstance(
                 artifact_serviceability_candidate_result, ArtifactServiceabilityImpactCandidate,
             )
-            if wheel_candidate or proposed_file_python is not None:
+            if ci_coverage_result is not None and (wheel_candidate or proposed_file_python is not None):
                 environments = _compose_target_artifact_environments(
                     ci_coverage_result, coverage_inputs, source_contexts,
                 )
@@ -375,9 +382,12 @@ def investigate_public_pull_request(
                     item for item in environments if wheel_candidate or item.python_compatibility is not None
                 )
 
-            upstream_repository_result = upstream_repository_resolver.resolve(
-                package_result
-            )
+            # Exact release lookups are independent of GitHub. End the degraded
+            # branch there so another GitHub-dependent path cannot erase the report.
+            if ci_acquisition_error is None:
+                upstream_repository_result = upstream_repository_resolver.resolve(
+                    package_result
+                )
 
         if isinstance(upstream_repository_result, UpstreamRepositoryEvidence):
             interval = release_interval_from_dependency_change(dependency_result)
@@ -584,12 +594,14 @@ def investigate_public_pull_request(
                     )
                     native_capture.capture_relevance(target_python_relevance_result)
 
-    native_capture.complete()
-    workspace_host.publish_native_progress(native_capture.snapshot())
+    if ci_acquisition_error is None:
+        native_capture.complete()
+        workspace_host.publish_native_progress(native_capture.snapshot())
     workspace_host.terminate(
         workspace_host.lineage_id,
-        "completed",
-        "Normal procedural completion; investigation adequacy is not established.",
+        "completed" if ci_acquisition_error is None else "failed",
+        "Normal procedural completion; investigation adequacy is not established."
+        if ci_acquisition_error is None else ci_acquisition_error.detail,
     )
     return PublicPullRequestInvestigation(
         workspace_revision=workspace_host.current,
@@ -599,6 +611,7 @@ def investigate_public_pull_request(
         target_python_result=target_python_result,
         workflow_evidence=workflow_evidence,
         ci_coverage_result=ci_coverage_result,
+        ci_acquisition_error=ci_acquisition_error,
         ci_workflow_inputs=coverage_inputs,
         runtime_dependency_state_result=runtime_dependency_state_result,
         package_result=package_result,

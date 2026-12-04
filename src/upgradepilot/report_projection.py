@@ -55,6 +55,7 @@ from .impact.artifact_serviceability import (
     TargetWheelCompatibilityEvidence,
 )
 from .investigation import PublicPullRequestInvestigation
+from .investigation_inputs import CIAcquisitionError
 from .maintainer_action import synthesize_maintainer_action
 from .pypi.release import (
     PackageReleaseEvidence,
@@ -320,6 +321,7 @@ def project_investigation_report(
         ci_coverage_result=result.ci_coverage_result,
         runtime_dependency_state_result=result.runtime_dependency_state_result,
         workflow_inputs=result.ci_workflow_inputs,
+        acquisition_error=result.ci_acquisition_error,
     )
     _project_packages(p)
     _project_upstream(p)
@@ -556,6 +558,7 @@ def _project_ci(
     ci_coverage_result: DependencyCICoverageResult | None,
     runtime_dependency_state_result: RuntimeDependencyStateResult | None,
     workflow_inputs: tuple[WorkflowDependencyCoverageInput, ...],
+    acquisition_error: CIAcquisitionError | None = None,
 ) -> None:
     run_refs = []
     remaining_step_bytes = _REPORTED_STEP_DETAIL_BYTES
@@ -619,7 +622,38 @@ def _project_ci(
         or (ci is not None and len(ci.workflows) != len(workflow_inputs))
     ):
         raise ReportValidationError("CI report inputs do not match the recorded workflows.")
-    if ci is None:
+    if acquisition_error is not None:
+        definition_refs = tuple(
+            p.source(
+                "workflow_source",
+                locator=_repository_file_locator(source.repository, source.revision, source.path),
+                identity=(
+                    _fact("path", "Workflow path", source.path),
+                    _fact("revision", "Static revision", source.revision),
+                ),
+                method="exact-head workflow file acquisition",
+                limitation="The file was acquired. CI coverage was not evaluated after acquisition stopped.",
+            )
+            for source in acquisition_error.observed_definitions
+        )
+        facts = (_fact("operation", "Failed acquisition operation", acquisition_error.operation),)
+        if acquisition_error.status_code is not None:
+            facts += (_fact("http_status", "HTTP status", acquisition_error.status_code),)
+        if acquisition_error.run is not None:
+            facts += (
+                _fact("run_id", "Run", acquisition_error.run.run_id),
+                _fact("run_attempt", "Attempt", acquisition_error.run.run_attempt),
+            )
+        p.assess(
+            "ci", "CI dependency coverage", "investigation_inputs.prepare_ci_evidence",
+            "acquisition_failed", acquisition_error.detail,
+            reason=acquisition_error.reason, status="problem", strength="unresolved",
+            proposition="CI dependency coverage remains unevaluated after acquisition stopped.",
+            facts=facts, source_ids=(*run_refs, *definition_refs),
+            limitations=("Referenced attempts contain fully acquired job lists. The investigation's CI inventory and coverage are incomplete.",),
+            question="What would the missing exact CI evidence establish about dependency consumption?",
+        )
+    elif ci is None:
         p.not_evaluated("ci", "CI dependency coverage", "ci.dependency_exercise")
     else:
         unresolved = ci.state != "supported_runtime_correlated"

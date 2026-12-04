@@ -189,8 +189,11 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
             sections.extend(("", "Adapter call source acquisition", adapter_calls.detail, _evidence_refs(adapter_calls)))
     sections.extend(_ranked_adapter_overview(report, assessments.get("caller-signature-sample-python")))
     sections.extend(_ci_log_overview(report))
-    sections.extend(_ci_command_overview(report, assessments.get("ci")))
-    reported_steps = _ci_reported_step_overview(report, assessments.get("ci"))
+    ci = assessments.get("ci")
+    if ci is not None and (ci.status, ci.state) == ("problem", "acquisition_failed"):
+        sections.extend(("", "Partial investigation report", ci.detail, _evidence_refs(ci)))
+    sections.extend(_ci_command_overview(report, ci))
+    reported_steps = _ci_reported_step_overview(report, ci)
     sections.extend(reported_steps)
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)

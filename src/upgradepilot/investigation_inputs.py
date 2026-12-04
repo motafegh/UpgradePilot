@@ -3,7 +3,8 @@
 ``acquire_dependency_inputs`` validates the provider's complete PR change set before the
 existing dependency owner runs. ``prepare_ci_evidence`` supplies actual workflow inputs to
 the CI owners once. No upstream interpretation, model, synthesis or target execution occurs.
-Provider failure propagates; it cannot masquerade as an observed empty workflow set.
+Provider failure propagates with any completed attempt observations so the ordinary
+investigation can preserve them when it delivers a partial report.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from .dependency.environment import (
     UvLockDependencyContext,
 )
 from .github.actions import GitHubActionsClient, WorkflowJob, WorkflowRun
+from .github.api import GitHubAcquisitionError
 from .github.pull_request import (
     ChangedFile,
     GitHubPullRequestClient,
@@ -56,6 +58,33 @@ class PreparedCIEvidence:
     inputs: tuple[WorkflowDependencyCoverageInput, ...]
     coverage: DependencyCICoverageResult
     runtime: RuntimeDependencyStateResult
+
+
+class CIAcquisitionError(GitHubAcquisitionError):
+    """CI acquisition stopped. Only fully acquired attempt job sets are observable."""
+
+    def __init__(
+        self,
+        error: GitHubAcquisitionError,
+        operation: str,
+        run: WorkflowRun | None,
+        observed_attempts: tuple[tuple[WorkflowRun, tuple[WorkflowJob, ...]], ...],
+        observed_definitions: tuple[RepositoryTextFile, ...],
+    ) -> None:
+        super().__init__(
+            str(error), reason=error.reason, status_code=error.status_code,
+            redirect_location=error.redirect_location,
+        )
+        self.operation = operation
+        self.run = run
+        self.observed_attempts = observed_attempts
+        self.observed_definitions = observed_definitions
+
+    @property
+    def detail(self) -> str:
+        scope = f" for run {self.run.run_id}, attempt {self.run.run_attempt}" if self.run else ""
+        status = f", HTTP {self.status_code}" if self.status_code is not None else ""
+        return f"GitHub CI acquisition stopped while {self.operation}{scope} ({self.reason}{status})."
 
 
 class PullRequestRevisionMismatch(ValueError):
@@ -103,28 +132,37 @@ def prepare_ci_evidence(
             "CI preparation requires an established native dependency transition."
         )
     identity = inputs.identity
-    runs = actions_client.get_exact_head_workflow_runs(identity)
-    evidence = tuple(
-        (run, actions_client.get_workflow_jobs(identity, run)) for run in runs
-    )
-    sources = (
-        _acquire_project_environment_sources(
-            identity, inputs.source_contexts, repository_client, inputs.head_uv_lock,
+    evidence = []
+    definitions = []
+    run = None
+    operation = "listing workflow runs"
+    try:
+        runs = actions_client.get_exact_head_workflow_runs(identity)
+        operation = "listing workflow jobs"
+        for run in runs:
+            evidence.append((run, actions_client.get_workflow_jobs(identity, run)))
+        run = None
+        operation = "reading CI project files"
+        sources = (
+            _acquire_project_environment_sources(
+                identity, inputs.source_contexts, repository_client, inputs.head_uv_lock,
+            )
+            if evidence
+            else ()
         )
-        if evidence
-        else ()
-    )
-    workflows = []
-    for run, jobs in evidence:
-        definition = repository_client.get_exact_head_workflow_file(identity, run)
-        prepared = (
-            prepare_matrix_workflow_job_instances(definition)
-            if isinstance(definition, RepositoryTextFile) and definition.revision == run.head_sha
-            else None
-        )
-        workflows.append(WorkflowDependencyCoverageInput(
-            run, jobs, definition, sources, prepared=prepared,
-        ))
+        operation = "reading a workflow definition"
+        workflows = []
+        for run, jobs in evidence:
+            definition = repository_client.get_exact_head_workflow_file(identity, run)
+            prepared = None
+            if isinstance(definition, RepositoryTextFile) and definition.revision == run.head_sha:
+                definitions.append(definition)
+                prepared = prepare_matrix_workflow_job_instances(definition)
+            workflows.append(WorkflowDependencyCoverageInput(
+                run, jobs, definition, sources, prepared=prepared,
+            ))
+    except GitHubAcquisitionError as error:
+        raise CIAcquisitionError(error, operation, run, tuple(evidence), tuple(definitions)) from error
     workflow_inputs = tuple(workflows)
     coverage = evaluate_dependency_ci_coverage(
         inputs.dependency, workflow_inputs, source_contexts=inputs.source_contexts
@@ -135,7 +173,7 @@ def prepare_ci_evidence(
         coverage,
         source_contexts=inputs.source_contexts,
     )
-    return PreparedCIEvidence(evidence, workflow_inputs, coverage, runtime)
+    return PreparedCIEvidence(tuple(evidence), workflow_inputs, coverage, runtime)
 
 
 def _acquire_project_environment_sources(

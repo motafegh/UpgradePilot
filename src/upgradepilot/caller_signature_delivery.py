@@ -28,7 +28,7 @@ from .workspace.checkpoint_store import CheckpointStore
 from .workspace.lifecycle_boundary import CapturedLifecycleRecord, reconstruct_lifecycle_history
 from .workspace.lifecycle_host import InvestigationWorkspaceHost
 from .workspace.lifecycle_records import (
-    InvestigationNeed, LifecycleMethodIdentity, ViewDelivery, decode_lifecycle_value,
+    InvestigationNeed, LifecycleMethodIdentity, ProceduralTermination, ViewDelivery, decode_lifecycle_value,
 )
 from .workspace.native_projection import (
     CallerSignatureNativeProjection, reconstruct_caller_signature_projection,
@@ -190,6 +190,7 @@ class OpenedCallerSignatureCheckpoint:
     selected: StoredCheckpoint
     native: CallerSignatureNativeProjection
     report: InvestigationReport | None
+    termination: ProceduralTermination | None = None
 
 
 def retained_report_presence(revision: CheckpointRevision) -> bool:
@@ -223,6 +224,7 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
     revision = selected.revision
     native = reconstruct_caller_signature_projection(revision.boundary, expected_target=revision.boundary.target)
     reports = []
+    termination = None
     if revision.lifecycle_history is not None:
         bases = {revision.revision_id: revision.boundary}
         for record in revision.lifecycle_history.records:
@@ -233,6 +235,8 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
                 ).revision.boundary
         for item in reconstruct_lifecycle_history(revision.lifecycle_history, bases=bases):
             value, record = item.value, item.capture
+            if isinstance(value, ProceduralTermination) and value.run_id == revision.lineage_id:
+                termination = value
             if isinstance(value, ViewDelivery) and _is_report_delivery(record, value):
                 if record.method not in (REPORT_METHOD, REPORT_METHOD_WITH_CI) or value.representation != REPORT_REPRESENTATION:
                     raise NativeReconstructionError("unsupported_report_projection", "No installed report delivery support.")
@@ -255,4 +259,4 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
                 reports.append(report)
     if len(reports) > 1:
         raise NativeReconstructionError("ambiguous_report_delivery", "Multiple report deliveries require explicit selection support.")
-    return OpenedCallerSignatureCheckpoint(selected, native, reports[0] if reports else None)
+    return OpenedCallerSignatureCheckpoint(selected, native, reports[0] if reports else None, termination)

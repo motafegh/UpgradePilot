@@ -19,6 +19,7 @@ from upgradepilot.dependency.change import (
 )
 from upgradepilot.dependency.environment import RequirementsFileDependencyContext
 from upgradepilot.github.actions import WorkflowJob, WorkflowRun, WorkflowStep
+from upgradepilot.github.api import GitHubAcquisitionError
 from upgradepilot.github.changelog import ChangelogPathDiscoveryProblem, DiscoveredChangelogPath
 from upgradepilot.github.pull_request import ChangedFile, PullRequestIdentity
 from upgradepilot.github.repository import RepositoryTextFile
@@ -37,6 +38,7 @@ from upgradepilot.pypi.release import (
     PyPIReleaseClient,
     PyPIReleaseIndexClient,
 )
+from upgradepilot.report_projection import project_investigation_report
 from upgradepilot.target.artifact_environment import (
     TargetArtifactEnvironmentEvidence,
     TargetArtifactEnvironmentProblem,
@@ -52,6 +54,46 @@ _NOW = datetime(2026, 8, 5, tzinfo=timezone.utc)
 
 
 class InvestigationTests(unittest.TestCase):
+    def test_partial_ci_retains_completed_attempt_and_evaluates_independent_releases(self):
+        for release_fails in (False, True):
+            with self.subTest(release_fails=release_fails):
+                h = _Harness()
+                h.set_workflow("jobs: {}")
+                first = h.workflow_run
+                second = replace(first, run_id=102, run_attempt=2)
+                jobs = h.actions_client.get_workflow_jobs.return_value
+                h.actions_client.get_exact_head_workflow_runs.return_value = (first, second)
+                h.actions_client.get_workflow_jobs.side_effect = (
+                    jobs, GitHubAcquisitionError("provider failure", reason="http_error", status_code=502),
+                )
+                if release_fails:
+                    h.package = PackageReleaseProblem(
+                        "acquisition_failed", "demo", "demo", "1.1",
+                        "https://pypi.org/pypi/demo/1.1/json", "Rate limit reached.", 429,
+                    )
+
+                result = _run(h, _dependency())
+                self.assertEqual(result.workflow_evidence, ((first, jobs),))
+                self.assertIsNone(result.ci_coverage_result)
+                self.assertIsNone(result.runtime_dependency_state_result)
+                h.repository_client.get_exact_head_workflow_file.assert_not_called()
+                h.upstream_resolver.resolve.assert_not_called()
+                self.assertEqual(result.package_result, h.package)
+                self.assertEqual(result.old_package_result, None if release_fails else h.old_package)
+
+                report = project_investigation_report(result)
+                assessments = {item.assessment_id: item for item in report.assessments}
+                self.assertEqual(assessments["ci"].state, "acquisition_failed")
+                self.assertEqual(assessments["ci"].reason, "http_error")
+                self.assertEqual(assessments["runtime"].status, "not_evaluated")
+                self.assertEqual(assessments["package"].state, "acquisition_failed" if release_fails else "available")
+                attempt, = [source for source in report.sources if source.kind == "workflow_execution"]
+                self.assertTrue(attempt.locator.endswith("/101/attempts/1"))
+                self.assertIn(attempt.source_id, assessments["ci"].source_ids)
+                facts = {fact.name: fact.value for fact in assessments["ci"].facts}
+                self.assertEqual((facts["run_id"], facts["run_attempt"], facts["http_status"]), ("102", "2", "502"))
+                self.assertEqual(report.action.state, "abstain")
+
     def test_ci_reuses_one_analyzed_head_lockfile_and_fetches_other_lockfiles(self) -> None:
         h = _Harness()
         h.identity = replace(h.identity, changed_files=2)

@@ -625,6 +625,10 @@ def _validate_references(report: InvestigationReport) -> None:
 def _validate_assessment_state(assessment_id: Any, state: Any, status: str) -> None:
     """Reject unsupported owner states and false not-evaluated combinations in version 1."""
     assessment_id, state = _text(assessment_id), _text(state)
+    if assessment_id == "ci" and state == "acquisition_failed":
+        if status != "problem":
+            raise ReportValidationError("CI acquisition failure requires problem status.")
+        return
     empty_states = {"not evaluated", "not activated", "not established"}
     if (status == "not_evaluated") != (state in empty_states):
         raise ReportValidationError("Assessment state/status combination is invalid.")

@@ -255,7 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Report save failed: {exc}")
             return 5
         print(f"Saved report: {args.save_report}")
-    return 0
+    return 3 if investigation.ci_acquisition_error is not None else 0
 
 
 __all__ = ("build_parser", "main")
@@ -382,6 +382,8 @@ def _open_workspace(path: str, revision_id: str, source_id: str | None) -> int:
             target = revision.boundary.target
             _safe_print(f"Repository: {target.repository}\nPR: {target.pull_number}\nBase: {target.base_sha}\nHead: {target.head_sha}")
             _safe_print(f"Dependency: {target.normalized_package} {target.old_version} -> {target.proposed_version}")
+            if opened.termination is not None and opened.termination.outcome == "failed":
+                _safe_print(f"Investigation ended with a failure. {opened.termination.detail}")
             print(f"Acquisition: {native.sources.acquisition.state if native.sources else 'not evaluated'}")
             print(f"Analysis: {native.comparison.state if native.comparison else 'not evaluated'}")
             if catalog:

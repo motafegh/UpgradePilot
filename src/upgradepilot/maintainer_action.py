@@ -148,7 +148,9 @@ def _material_residual_uncertainty(
         )
 
     ci = investigation.ci_coverage_result
-    if ci is not None and ci.state != "supported_runtime_correlated":
+    if investigation.ci_acquisition_error is not None:
+        uncertainty.append(investigation.ci_acquisition_error.detail)
+    elif ci is not None and ci.state != "supported_runtime_correlated":
         uncertainty.append(f"CI dependency coverage remains {ci.state}: {ci.detail}")
 
     runtime = investigation.runtime_dependency_state_result

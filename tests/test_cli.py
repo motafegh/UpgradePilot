@@ -39,6 +39,7 @@ from upgradepilot.investigation import (
     DependencySourceArtifactEnvironmentResult,
     PublicPullRequestInvestigation,
 )
+from upgradepilot.investigation_inputs import CIAcquisitionError
 from upgradepilot.pypi.release import PackageReleaseEvidence
 from upgradepilot.report import ReportFact, ReportSource
 from upgradepilot.report_file import read_report, save_report
@@ -291,6 +292,32 @@ class CLITests(unittest.TestCase):
             self.assertEqual(status, 3)
             self.assertFalse(path.exists())
             self.assertNotIn("Maintainer action:", output)
+
+    def test_partial_ci_report_saves_with_exit_3_and_opens_offline(self):
+        investigation = replace(
+            _supported_investigation(),
+            ci_coverage_result=None,
+            runtime_dependency_state_result=None,
+            ci_acquisition_error=CIAcquisitionError(
+                GitHubAcquisitionError("provider failure", reason="http_error", status_code=502),
+                "listing workflow runs", None, (), (),
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            with patch("upgradepilot.cli.investigate_public_pull_request", return_value=investigation):
+                status, output = _run(["example/project", "7", "--save-report", str(path)])
+                self.assertEqual(status, 3)
+                original = path.read_bytes()
+                self.assertEqual(_run(["example/project", "7", "--save-report", str(path)])[0], 5)
+            with patch("upgradepilot.cli.investigate_public_pull_request", side_effect=AssertionError("offline")):
+                reopened_status, reopened = _run(["--open-report", str(path)])
+            self.assertEqual(reopened_status, 0)
+            for display in (output, reopened):
+                self.assertIn("Partial investigation report", display)
+                self.assertIn("listing workflow runs (http_error, HTTP 502)", display)
+                self.assertIn("Maintainer action: abstain", display)
+            self.assertEqual(path.read_bytes(), original)
 
     def test_ordinary_revision_guard_refuses_before_changed_files(self):
         identity = github_identity(changed_files=1)

@@ -165,6 +165,8 @@ When a saved or new report has a complete group of exact successful CI command o
 
 Saving never replaces an existing destination. Reopening validates the file and displays the original report identity, generation time and examined revisions without GitHub/model requests. It cannot be combined with investigation or authentication arguments. Obtain a new investigation to examine later CI or repository changes. Generation time does not substitute for missing source-acquisition times.
 
+If CI acquisition fails after the exact dependency transition is established, the ordinary CLI prints a partial investigation report and saves it when `--save-report` is supplied. The report retains the verified transition, any fully acquired attempt job lists, and the available exact release metadata. It shows where CI acquisition stopped and leaves CI coverage and runtime package state unevaluated. This outcome still returns **exit 3**. An offline open succeeds when the saved report validates.
+
 The output starts with `UpgradePilot public pull-request evidence`, then repository/PR metadata and exact base/head revisions. Read these groups as evidence:
 
 | Output | How to interpret it |
@@ -225,7 +227,7 @@ A retained error excerpt can support an exact-job observation. Loaded-module ide
 | `upgradepilot: command not found` | Activate the installation environment, or use its Python with `python -m upgradepilot --help` |
 | Python version or `venv` error | Check the interpreter is 3.12+ and that its virtual-environment support is installed |
 | Exit 2 / `Input rejected` / argument usage | Use `owner/repository` and a positive integer PR number; explicit `--github-auth token-env` also requires `GITHUB_TOKEN` |
-| Exit 3 / `Acquisition failed` | Inspect the printed reason and HTTP status, if present; distinguish authentication, rate limits and transport from missing evidence |
+| Exit 3 / acquisition failure | Inspect the failed operation, reason and HTTP status when available. A partial report can accompany a failure during CI acquisition. |
 | Exit 4 / `GitHub response could not establish the required evidence` | Inspect the detail. For a revision mismatch, verify the current PR identity before selecting a new investigation. Observable revision drift and other invalid response evidence also use this exit. |
 | Exit 5 / `Report save failed` | The report could not be saved as requested; inspect the destination and failure detail. Existing files are protected |
 | Exit 6 / `Saved report rejected` | The file is unreadable, unsupported, malformed or inconsistent; no new investigation was performed |
