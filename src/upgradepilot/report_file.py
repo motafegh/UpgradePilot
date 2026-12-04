@@ -618,6 +618,14 @@ def _validate_references(report: InvestigationReport) -> None:
     selected = assessments.get("selected-workflow-declaration")
     if selected is not None:
         _validate_selected_workflow(report, selected, assessments["ci"])
+    for assessment in report.assessments:
+        if assessment.owner == "impact.artifact_python_compatibility" and any(
+            fact.name.startswith(("old_bdist_wheel_", "proposed_bdist_wheel_",
+                                  "old_sdist_", "proposed_sdist_"))
+            or fact.name in {"old_family_source", "proposed_family_source"}
+            for fact in assessment.facts
+        ):
+            _validate_distribution_family_sources(report, assessment, assessments)
     for unknown in report.unknowns:
         if unknown.assessment_id not in assessments or not set(
             unknown.source_ids
@@ -625,6 +633,52 @@ def _validate_references(report: InvestigationReport) -> None:
             raise ReportValidationError(
                 "Unknown does not preserve its assessment sources."
             )
+
+
+def _validate_distribution_family_sources(
+    report: InvestigationReport, assessment: ReportAssessment,
+    assessments: dict[str, ReportAssessment],
+) -> None:
+    """Check new family-view references without evaluating specifiers during reopen."""
+    facts = {f.name: f.value for f in assessment.facts}
+    required = {"workflow", "job", "dependency_source", "python", "python_declaration_location"}
+    for role in ("old", "proposed"):
+        required.update({f"{role}_version", f"{role}_family_source",
+                         f"{role}_bdist_wheel_summary", f"{role}_sdist_summary"})
+    if not all(facts.get(key) for key in required):
+        raise ReportValidationError("Distribution family comparison is incomplete.")
+    identity = {f.name: f.value for f in report.identity}
+    path, separator, revision = facts["workflow"].rpartition(" @ ")
+    if not path or not separator or revision != identity["head_sha"]:
+        raise ReportValidationError("Distribution family comparison is not scoped to the exact head.")
+    scope = ("workflow", "job", "dependency_source", "python", "python_declaration_location")
+    sources = {s.source_id: s for s in report.sources}
+    expected_locator = f"https://github.com/{identity['repository']}/blob/{revision}/{quote(path, safe='/')}"
+    workflows = [
+        sources[ref] for ref in assessment.source_ids
+        if sources[ref].kind == "workflow_source"
+        and sources[ref].locator == expected_locator
+        and all({f.name: f.value for f in sources[ref].identity}.get(key) == facts[key]
+                for key in scope)
+    ]
+    if len(workflows) != 1:
+        raise ReportValidationError("Distribution family comparison lacks its exact Python declaration source.")
+    for role, parent_id in (("old", "old-package"), ("proposed", "package")):
+        ref = facts[f"{role}_family_source"]
+        parent = assessments[parent_id]
+        metadata_refs = [r for r in parent.source_ids if sources[r].kind == "package_metadata"]
+        if not metadata_refs and ref == "not recorded":
+            if all(facts[f"{role}_{family}_summary"].startswith("unresolved;")
+                   for family in ("bdist_wheel", "sdist")):
+                continue
+        if metadata_refs != [ref] or ref not in assessment.source_ids:
+            raise ReportValidationError("Distribution family comparison has a mismatched release reference.")
+        metadata = {f.name: f.value for f in sources[ref].identity}
+        parent_facts = {f.name: f.value for f in parent.facts}
+        if (metadata.get("requested_package") != parent_facts.get("requested_package")
+                or metadata.get("requested_version") != facts[f"{role}_version"]
+                or parent_facts.get("requested_version") != facts[f"{role}_version"]):
+            raise ReportValidationError("Distribution family comparison has a mismatched release identity.")
 
 
 def _validate_selected_workflow(

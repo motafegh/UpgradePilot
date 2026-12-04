@@ -20,7 +20,7 @@ from upgradepilot.pypi.release import PackageReleaseProblem, PyPIReleaseClient, 
 from upgradepilot.report import (
     ReportFact, render_ci_report, render_investigation_report, render_report_facts,
 )
-from upgradepilot.report_file import decode_report, encode_report, serialized_source_fact_bytes
+from upgradepilot.report_file import ReportValidationError, decode_report, encode_report, serialized_source_fact_bytes
 from upgradepilot.report_projection import project_ci_report, project_investigation_report
 from upgradepilot.upstream.claim import (
     GroundedPythonSupportDropClaim,
@@ -107,10 +107,91 @@ class ReportProjectionTests(unittest.TestCase):
         self.assertEqual(by_job, {"py39": "new_exclusion", "py311": "overlaps"})
         overview = render_investigation_report(reopened, saved=True).split("Detailed evidence and action status")[0]
         self.assertIn("The sole published file for demo 1.1 excludes stable Python 3.9", overview)
-        self.assertNotIn("py311", overview)
+        exclusion_view, family_view = overview.split("Published distribution family comparison", 1)
+        self.assertNotIn("py311", exclusion_view)
+        self.assertIn("job: py311", family_view)
+        self.assertIn("Declared Python 3.11", family_view)
+        self.assertIn("Wheels: overlaps; 1 files (1 overlap, 0 exclude, 0 unresolved)", family_view)
+        self.assertIn("Source distributions: absent; 0 files", family_view)
+        self.assertIn("'>=3.11': 1 file(s), excludes", family_view)
+        self.assertIn("setup-python python-version at line 8", family_view)
+        self.assertEqual(reopened.action.state, "abstain")
         self.assertIn("Recorded maintainer action: abstain", overview)
         metadata = next(s for s in reopened.sources if s.kind == "package_metadata" and s.locator.endswith("/1.1/json"))
         self.assertIn("File Requires-Python [file_1_requires_python]: >=3.11", render_report_facts(reopened, metadata.source_id))
+
+    def test_distribution_family_comparison_refuses_unknown_scope_and_preserves_partial_overlap(self):
+        for setup, source_constraint, expected in (
+            ('      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9"\n',
+             ">=3.9.7", "overlaps"),
+            ('      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9"\n',
+             None, "unresolved"),
+            ('      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9"\n',
+             "invalid", "unresolved"),
+            ('      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9"\n',
+             ">=3.11,<3.11", "unresolved"),
+            ("", ">=3.9", None),
+            ('      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9"\n'
+             '      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.11"\n',
+             ">=3.9", None),
+            ('      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9.7"\n',
+             ">=3.9", "unresolved"),
+        ):
+            with self.subTest(setup=setup, source_constraint=source_constraint):
+                harness = _Harness()
+                harness.package_client = None
+                harness.stop_upstream_at_changelog()
+                harness.set_workflow(
+                    'jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n'
+                    '      - uses: actions/checkout@v4\n' + setup +
+                    '      - run: pip install -r requirements.txt\n'
+                )
+                releases = []
+                for version, floor in (("1.1", ">=3.11"), ("1.0", ">=3.9")):
+                    payload = _release_payload(name="demo", version=version)
+                    payload["urls"][0].update(filename=f"demo-{version}-py3-none-any.whl", requires_python=floor)
+                    payload["urls"].append({
+                        "filename": f"demo-{version}.tar.gz",
+                        "url": f"https://files.pythonhosted.org/packages/demo-{version}.tar.gz",
+                        "packagetype": "sdist", "digests": {"sha256": "b"*64},
+                        "requires_python": source_constraint if version == "1.1" else ">=3.9",
+                    })
+                    releases.append(_response(200, payload))
+                session = Mock()
+                session.get.side_effect = releases
+                with patch("upgradepilot.investigation.PyPIReleaseClient",
+                           side_effect=lambda **kw: PyPIReleaseClient(session=session, **kw)):
+                    result = _run(harness, _dependency())
+                report = project_investigation_report(result)
+                reopened = decode_report(encode_report(report))
+                self.assertEqual(report, reopened)
+                self.assertEqual(reopened.action.state, "abstain")
+                rendered = render_investigation_report(reopened, saved=True)
+                comparisons = [a for a in reopened.assessments if a.owner == "impact.artifact_python_compatibility"]
+                if expected is None:
+                    self.assertFalse(comparisons)
+                    self.assertNotIn("Published distribution family comparison", rendered)
+                    continue
+                comparison, = comparisons
+                facts = {f.name: f.value for f in comparison.facts}
+                self.assertTrue(facts["proposed_sdist_summary"].startswith(expected + ";"))
+                if "3.9.7" not in setup:
+                    self.assertTrue(facts["proposed_bdist_wheel_summary"].startswith("excludes;"))
+                else:
+                    self.assertTrue(facts["proposed_bdist_wheel_summary"].startswith("unresolved;"))
+                self.assertIn("Published distribution family comparison", rendered)
+                self.assertIn("observed interpreter, execution, installation, solver outcome and failure cause are separate", rendered)
+                # Re-signing a changed reference is not sufficient for an internally coherent report.
+                for field, value in (("proposed_family_source", facts["old_family_source"]),
+                                     ("python_declaration_location", "setup-python python-version at line 99")):
+                    changed = replace(comparison, facts=tuple(
+                        replace(f, value=value) if f.name == field else f for f in comparison.facts
+                    ))
+                    altered = replace(report, assessments=tuple(
+                        changed if a == comparison else a for a in report.assessments
+                    ))
+                    with self.assertRaises(ReportValidationError):
+                        encode_report(altered)
 
     def test_release_advisories_reopen_with_their_exact_package_source(self):
         investigation = _supported_investigation()

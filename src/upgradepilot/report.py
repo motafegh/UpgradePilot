@@ -116,7 +116,8 @@ def render_investigation_report(
     # The selected-workflow presentation has its own new renderer revision.
     # Other profiles retain their existing presentation and version.
     selected_view = _selected_install_gap_lines(report.assessments, report.sources)
-    renderer_version = "20" if selected_view else "19"
+    family_view = _distribution_family_python_overview(report.assessments)
+    renderer_version = "21" if family_view else "20" if selected_view else "19"
     lines = ["UpgradePilot public pull-request evidence"]
     lines.append(
         "Mode: saved report; no live refresh"
@@ -132,7 +133,7 @@ def render_investigation_report(
         )
     )
     lines.extend(f"{fact.label}: {fact.value}" for fact in report.identity)
-    overview = _first_view_lines(report, selected_gap=selected_view)
+    overview = _first_view_lines(report, selected_gap=selected_view, family_view=family_view)
     # An unsupported dependency transition has no normal overview, but the
     # explicitly selected refusal still deserves its own evidence-gap view.
     lines.extend(overview or selected_view)
@@ -175,7 +176,9 @@ def _pr_description_cue(report: InvestigationReport, *, saved: bool) -> tuple[st
     )
 
 
-def _first_view_lines(report: InvestigationReport, *, selected_gap: list[str]) -> list[str]:
+def _first_view_lines(
+    report: InvestigationReport, *, selected_gap: list[str], family_view: list[str],
+) -> list[str]:
     """Group recorded assessments for a quick read while leaving full detail below."""
     assessments = {item.assessment_id: item for item in report.assessments}
     dependency = assessments.get("dependency")
@@ -213,6 +216,7 @@ def _first_view_lines(report: InvestigationReport, *, selected_gap: list[str]) -
         sections.extend(selected_gap)
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)
+    sections.extend(family_view)
     artifact = assessments.get("artifact-candidate")
     if artifact is not None and (artifact.status, artifact.state) == ("available", "established"):
         sections.extend(_artifact_overview(artifact, assessments, report.unknowns))
@@ -240,7 +244,7 @@ def _first_view_lines(report: InvestigationReport, *, selected_gap: list[str]) -
     if not sections:
         return []
     action_line = f"Recorded maintainer action: {report.action.state}"
-    if (python_compatibility or reported_steps or ci_gap or selected is not None) and action_line not in sections:
+    if (python_compatibility or family_view or reported_steps or ci_gap or selected is not None) and action_line not in sections:
         sections.append(action_line)
     return [
         "", "Review at a glance",
@@ -921,6 +925,44 @@ def _artifact_python_compatibility_overview(assessments: tuple[ReportAssessment,
         ))
     if len(exclusions) > 8:
         lines.append(f"{len(exclusions) - 8} more scoped exclusions in the detailed evidence.")
+    return lines
+
+
+def _distribution_family_python_overview(assessments: tuple[ReportAssessment, ...]) -> list[str]:
+    """Show recorded family-level results, without reinterpreting specifiers offline."""
+    entries = []
+    for item in assessments:
+        if item.owner != "impact.artifact_python_compatibility":
+            continue
+        scope = {fact.name: fact.value for fact in item.facts}
+        if "proposed_bdist_wheel_summary" in scope:
+            entries.append((item, scope))
+    if not entries:
+        return []
+    lines = ["", "Published distribution family comparison"]
+    for item, scope in entries[:8]:
+        lines.extend((
+            f"Workflow: {scope['workflow']}; job: {scope['job']}",
+            f"Declared Python {scope['python']}; {scope.get('python_declaration_location', 'declaration location not recorded')}; dependency source: {scope['dependency_source']}",
+        ))
+        for role in ("old", "proposed"):
+            lines.append(f"{role.title()} release {scope[f'{role}_version']} ({scope[f'{role}_family_source']}):")
+            for family, label in (("bdist_wheel", "Wheels"), ("sdist", "Source distributions")):
+                key = f"{role}_{family}"
+                lines.append(f"  {label}: {scope[f'{key}_summary']}")
+                groups = [f for f in item.facts if f.name.startswith(key + "_constraint_")]
+                for group in groups[:3]:
+                    lines.extend(_labeled_display_lines("    Requires-Python", group.value))
+                if len(groups) > 3:
+                    lines.append(f"    {len(groups) - 3} more constraint groups in detailed evidence.")
+        lines.extend((
+            "Overlap means at least one file admits some stable patch on the declared line, not all patches/files or a usable wheel/build.",
+            "Absent means the complete matched inventory contains no files of that family; unresolved is not absence or exclusion.",
+            "Published metadata only; observed interpreter, execution, installation, solver outcome and failure cause are separate.",
+            _evidence_refs(item),
+        ))
+    if len(entries) > 8:
+        lines.append(f"{len(entries) - 8} more scoped family comparisons in detailed evidence.")
     return lines
 
 

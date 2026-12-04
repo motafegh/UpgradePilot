@@ -26,6 +26,47 @@ type PythonCompatibilityTransitionState = Literal[
 ]
 
 
+type DistributionFamily = Literal["bdist_wheel", "sdist"]
+type FamilyPythonState = Literal["overlaps", "excludes", "unresolved", "absent"]
+
+
+@dataclass(frozen=True, slots=True)
+class FilePythonConstraintGroup:
+    """One exact published constraint and its count within a distribution family."""
+
+    constraint: str | None
+    state: ReleasePythonCompatibilityState
+    file_count: int
+    limitation: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DistributionFamilyPythonCompatibility:
+    family: DistributionFamily
+    file_count: int
+    groups: tuple[FilePythonConstraintGroup, ...]
+
+    @property
+    def state(self) -> FamilyPythonState:
+        if not self.file_count:
+            return "absent"
+        if self.overlapping_files:
+            return "overlaps"
+        return "excludes" if self.excluding_files == self.file_count else "unresolved"
+
+    @property
+    def overlapping_files(self) -> int:
+        return sum(group.file_count for group in self.groups if group.state == "overlaps")
+
+    @property
+    def excluding_files(self) -> int:
+        return sum(group.file_count for group in self.groups if group.state == "excludes")
+
+    @property
+    def unresolved_files(self) -> int:
+        return self.file_count - self.overlapping_files - self.excluding_files
+
+
 @dataclass(frozen=True, slots=True)
 class ReleasePythonCompatibility:
     state: ReleasePythonCompatibilityState
@@ -35,6 +76,9 @@ class ReleasePythonCompatibility:
     unresolved_files: int | None
     source_distribution_count: int | None
     limitations: tuple[str, ...] = ()
+    # None means inventory/observation coherence is not established; neither
+    # family can be inferred absent from that state.
+    families: tuple[DistributionFamilyPythonCompatibility, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,21 +125,37 @@ def evaluate_release_python_compatibility(
 
     # Repeated constraints are common. Evaluate each distinct constraint once per line.
     constraints: dict[str | None, tuple[ReleasePythonCompatibilityState, str | None]] = {}
+    file_types = {(file.filename, file.sha256): file.package_type for file in files}
+    counts: dict[str, dict[str | None, int]] = {"bdist_wheel": {}, "sdist": {}}
     overlapping = excluding = 0
     limitations: set[str] = set()
     for row in declarations:
         if row.requires_python not in constraints:
             constraints[row.requires_python] = _evaluate_constraint(python_line, row.requires_python)
         state, limitation = constraints[row.requires_python]
+        group_counts = counts[file_types[row.filename, row.sha256]]
+        group_counts[row.requires_python] = group_counts.get(row.requires_python, 0) + 1
         overlapping += state == "overlaps"
         excluding += state == "excludes"
         if limitation is not None:
             limitations.add(limitation)
 
     state = "overlaps" if overlapping else "excludes" if excluding == len(files) else "unresolved"
+    families = tuple(
+        DistributionFamilyPythonCompatibility(
+            family, sum(counts[family].values()), tuple(
+                FilePythonConstraintGroup(
+                    constraint if constraint is None or len(constraint) <= MAX_REQUIRES_PYTHON_TEXT else None,
+                    constraints[constraint][0], count, constraints[constraint][1],
+                )
+                for constraint, count in sorted(counts[family].items(), key=lambda item: (item[0] is not None, item[0] or ""))
+            ),
+        )
+        for family in ("bdist_wheel", "sdist")
+    )
     return ReleasePythonCompatibility(
         state, len(files), overlapping, excluding, len(files) - overlapping - excluding,
-        source_count, tuple(sorted(limitations)),
+        source_count, tuple(sorted(limitations)), families,
     )
 
 

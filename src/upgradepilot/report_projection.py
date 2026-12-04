@@ -344,7 +344,8 @@ def project_investigation_report(
     return InvestigationReport(
         str(uuid4()),
         produced.astimezone(UTC).isoformat(),
-        "8" if result.selected_workflow is not None else "7",
+        "9" if any(item.python_compatibility is not None for item in result.target_artifact_environment_results)
+        else "8" if result.selected_workflow is not None else "7",
         product_version,
         auth_mode,
         (
@@ -1848,6 +1849,9 @@ def _project_artifact(p: _ReportProjection) -> None:
                     target.exact_wheel_compatibility_state,
                 ),
             )
+        if association.python_compatibility is not None and available and target.python_version:
+            facts += (_fact("python_declaration_location", "Python declaration location",
+                            target.python_version.source),)
         source = p.source(
             "workflow_source",
             method="static target environment interpretation",
@@ -1997,7 +2001,9 @@ def _project_artifact_python_compatibility(
     else:
         detail = f"The published file evidence does not resolve Python {line} exclusion for {proposed}."
 
-    facts = tuple(fact for fact in environment_facts if fact.name in {"workflow", "job", "dependency_source"})
+    facts = tuple(fact for fact in environment_facts if fact.name in {
+        "workflow", "job", "dependency_source", "python_declaration_location",
+    })
     facts += (_fact("python", "Declared Python line", line),)
     for role, version, result in (
         ("Old", dependency.old_version, comparison.old),
@@ -2012,6 +2018,34 @@ def _project_artifact_python_compatibility(
             _fact(f"{key}_excluded_count", f"{role} files excluding the line", result.excluding_files),
             _fact(f"{key}_unresolved_count", f"{role} unresolved files", result.unresolved_files),
         )
+    for role, result in (("old", comparison.old), ("proposed", comparison.proposed)):
+        # Bind each family to its own independently recorded exact release.
+        package = next(a for a in p.assessments if a.assessment_id == (
+            "old-package" if role == "old" else "package"
+        ))
+        metadata = tuple(s.source_id for s in p.sources
+                         if s.kind == "package_metadata" and s.source_id in package.source_ids)
+        facts += (_fact(f"{role}_family_source", f"{role.title()} family metadata source",
+                        metadata[0] if len(metadata) == 1 else None),)
+        for family in ("bdist_wheel", "sdist"):
+            label = f"{role.title()} {'wheel' if family == 'bdist_wheel' else 'source distribution'}"
+            key = f"{role}_{family}"
+            result_family = next((f for f in result.families or () if f.family == family), None)
+            if result_family is None:
+                facts += (_fact(f"{key}_summary", label + " Python line", "unresolved; exact family inventory not established"),)
+                continue
+            facts += (_fact(
+                f"{key}_summary", label + " Python line",
+                f"{result_family.state}; {result_family.file_count} files "
+                f"({result_family.overlapping_files} overlap, {result_family.excluding_files} exclude, "
+                f"{result_family.unresolved_files} unresolved)",
+            ),)
+            for n, group in enumerate(result_family.groups, 1):
+                constraint = repr(group.constraint) if group.constraint is not None else "missing or unadmitted"
+                group_detail = f"{constraint}: {group.file_count} file(s), {group.state}"
+                if group.limitation:
+                    group_detail += f" ({group.limitation})"
+                facts += (_fact(f"{key}_constraint_{n}", label + " Requires-Python group", group_detail),)
     p.assess(
         f"artifact-python-compatibility-{index}",
         "Declared Python release compatibility", "impact.artifact_python_compatibility",
