@@ -113,6 +113,10 @@ def render_investigation_report(
     report: InvestigationReport, *, saved: bool = False
 ) -> str:
     """Describe exactly the record supplied; saved mode never refreshes its contents."""
+    # The selected-workflow presentation has its own new renderer revision.
+    # Other profiles retain their existing presentation and version.
+    selected_view = _selected_install_gap_lines(report.assessments, report.sources)
+    renderer_version = "20" if selected_view else "19"
     lines = ["UpgradePilot public pull-request evidence"]
     lines.append(
         "Mode: saved report; no live refresh"
@@ -123,12 +127,15 @@ def render_investigation_report(
         (
             f"Report: {report.report_id}",
             f"Generated at: {report.generated_at}",
-            f"Recorded generator version: {report.generator_version}; renderer version: 19",
+            f"Recorded generator version: {report.generator_version}; renderer version: {renderer_version}",
             f"Product version: {report.product_version or 'not recorded'}",
         )
     )
     lines.extend(f"{fact.label}: {fact.value}" for fact in report.identity)
-    lines.extend(_first_view_lines(report))
+    overview = _first_view_lines(report, selected_gap=selected_view)
+    # An unsupported dependency transition has no normal overview, but the
+    # explicitly selected refusal still deserves its own evidence-gap view.
+    lines.extend(overview or selected_view)
     lines.extend(_assessment_lines(
         report.assessments, report.unknowns,
         pr_description_cue=_pr_description_cue(report, saved=saved),
@@ -168,7 +175,7 @@ def _pr_description_cue(report: InvestigationReport, *, saved: bool) -> tuple[st
     )
 
 
-def _first_view_lines(report: InvestigationReport) -> list[str]:
+def _first_view_lines(report: InvestigationReport, *, selected_gap: list[str]) -> list[str]:
     """Group recorded assessments for a quick read while leaving full detail below."""
     assessments = {item.assessment_id: item for item in report.assessments}
     dependency = assessments.get("dependency")
@@ -203,6 +210,7 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
         for fact in selected.facts:
             sections.extend(_labeled_display_lines(fact.label, fact.value))
         sections.extend((selected.reason, *selected.limitations, _evidence_refs(selected)))
+        sections.extend(selected_gap)
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)
     artifact = assessments.get("artifact-candidate")
@@ -240,6 +248,98 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
         *sections,
         "", "Detailed evidence and action status",
     ]
+
+
+def _selected_install_gap_lines(
+    assessments: tuple[ReportAssessment, ...], sources: tuple[ReportSource, ...],
+) -> list[str]:
+    """Explain a missing selected install witness using recorded evidence only.
+
+    This is a presentation of the existing assessment and its exact source
+    references, not a new domain assessment. In particular a separate CI
+    success, a static command, or a reference-only locator cannot establish
+    the selected step's consumed input. Native-only views may lack CI detail.
+    """
+    by_id = {item.assessment_id: item for item in assessments}
+    selected = by_id.get("selected-workflow-declaration")
+    if selected is None or selected.owner != "ci.selected_workflow":
+        return []
+    ci = by_id.get("ci")
+    source = next((item for item in sources
+                   if item.source_id in selected.source_ids and item.kind == "workflow_source"), None)
+    facts = {fact.name: fact.value for fact in selected.facts}
+    lines = [
+        "", "Selected install evidence gap",
+        f"Selected scope: {facts.get('repository', 'not recorded')} @ {facts.get('workflow_revision', 'not recorded')}",
+        f"Workflow: {facts.get('workflow_path', 'not recorded')}; static job: {facts.get('static_job', 'not recorded')}",
+    ]
+    if source is not None and source.retention == "retained_text":
+        lines.append(f"Present: original selected workflow text ({source.source_id}).")
+    elif source is not None:
+        lines.append(f"Present: exact selected workflow reference only ({source.source_id}); no retained text.")
+    else:
+        lines.append("Present: selected workflow identity; source record not available in this view.")
+    declared = selected.state == "declared"
+    if declared:
+        lines.append(
+            f"Present: static install declaration for {facts.get('dependency_path', 'unrecorded input')}; "
+            f"YAML run line {facts.get('run_line', 'not recorded')}."
+        )
+    else:
+        lines.append(f"Declaration not established: {selected.reason}.")
+    if ci is not None:
+        lines.append(f"Recorded CI assessment (PR-wide): {ci.state} / {ci.reason}.")
+    else:
+        lines.append("PR-wide CI assessment: not delivered in this view.")
+
+    # Disposition is from the selected observer; do not infer any runtime
+    # association from unrelated CI rows or guess why a source was not read.
+    reason = selected.reason
+    if declared:
+        missing = "No exact-head run/attempt/job install-step witness binds this declared command to its actual input."
+        next_observation = (
+            "A public exact-head run and exact attempt/job install-step record identifying the executed command "
+            "and actual input path plus content identity at execution (digest or equivalent recorded binding)."
+        )
+    elif reason == "exact_head_ci_present":
+        missing = "The recorded run inventory prevented the static fallback; the selected job-to-install-step/input link is not established by this selection."
+        next_observation = (
+            "A specific retained exact-head run, attempt and job with an install-step observation identifying "
+            "the executed command and consumed input identity."
+        )
+    elif reason == "ci_inventory_unresolved":
+        missing = "Exact-head run inventory unresolved; the static fallback was not admitted."
+        next_observation = (
+            "A completed public exact-head run inventory, then an exact attempt/job install-step record "
+            "binding the executed command to its input, if available."
+        )
+    elif reason in {"dependency_change_unsupported", "dependency_source_unsupported", "ambiguous_dependency_source"}:
+        missing = "The selected dependency transition or input scope is not admitted for this declaration check."
+        next_observation = (
+            "An unambiguous supported exact dependency transition and source scope; then a public exact-job "
+            "install-step record identifying the actual input."
+        )
+    elif source is None or source.retention != "retained_text":
+        missing = "Selected exact-head workflow text unavailable or not retained; no declaration/input link established."
+        next_observation = (
+            "The exact selected workflow text at the recorded head/path, plus an exact-job install-step "
+            "record identifying the actual input at execution."
+        )
+    else:
+        missing = "Retained workflow text does not establish one admitted install occurrence for the selected job."
+        next_observation = (
+            "An unambiguous selected job/install occurrence and an exact-job install-step record, or an independent exact-job record "
+            "identifying the executed command and actual input at execution."
+        )
+    lines.extend((
+        f"Missing or unresolved link: {missing}",
+        f"Next evidence needed: {next_observation}",
+        "Required binding: actual run/attempt/job/step, executed command, actual input path and content identity at execution (digest or equivalent recorded binding).",
+        "Not established by this view: actual checkout, execution-to-input binding, installed version, environment completeness, solver outcome or failure cause.",
+        "Evidence request only; not a maintainer recommendation or a finding of failure.",
+        _evidence_refs(selected, ci) if ci is not None else _evidence_refs(selected),
+    ))
+    return lines
 
 
 def _ci_dependency_gap_overview(
@@ -889,6 +989,7 @@ def render_ci_report(report: CIReport) -> str:
     """Display CI owner results without importing interpretation or granting actions."""
     lines = ["UpgradePilot CI evidence", "Mode: recorded CI view; no live refresh"]
     lines.extend(f"{fact.label}: {fact.value}" for fact in report.identity)
+    lines.extend(_selected_install_gap_lines(report.assessments, report.sources))
     lines.extend(_assessment_lines(report.assessments, report.unknowns))
     lines.extend(_source_lines(report.sources, show_saved_fact_commands=False))
     lines.extend(("", "CI view limits", *report.limits))

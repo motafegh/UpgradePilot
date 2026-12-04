@@ -19,8 +19,9 @@ from upgradepilot.github.api import GitHubAcquisitionError
 from upgradepilot.github.repository import RepositoryTextFile, UnavailableRepositoryFile
 from upgradepilot.github.workflow_definition import SelectedWorkflowJob
 from upgradepilot.investigation import investigate_public_pull_request
-from upgradepilot.report_file import read_report
+from upgradepilot.report_file import read_report, encode_report
 from upgradepilot.report_projection import project_investigation_report
+from upgradepilot.report import render_investigation_report
 from upgradepilot.workspace.checkpoint_store import CheckpointStore
 from upgradepilot.workspace.lifecycle_host import InvestigationWorkspaceHost
 from upgradepilot.workspace.native_codecs import encode_native_value
@@ -52,6 +53,10 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
                                          DECLARATION + "      - run: pip install -r requirements.txt\n"))
             h.repository_client.get_exact_head_text_file.side_effect = (
                 lambda identity, path: source if path == PATH else original
+            )
+        elif case == "unsupported":
+            h.pull_client.get_changed_files.return_value = (
+                replace(h.pull_client.get_changed_files.return_value[0], filename="README.txt"),
             )
         elif case == "observed":
             h.set_workflow(DECLARATION)
@@ -100,6 +105,33 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
         self.assertIn("Maintainer action: abstain", offline)
         self.assertIn("Selected workflow source: " + ("retained text" if retained else "no retained text; reference only"), offline)
         self.assertIn(reason, offline)
+        self.assertEqual(offline.count("Selected install evidence gap"), 1)
+        self.assertIn("renderer version: 20", offline)
+        self.assertIn("Required binding: actual run/attempt/job/step, executed command, actual input path and content identity at execution", offline)
+        self.assertIn("Evidence request only; not a maintainer recommendation or a finding of failure.", offline)
+        self.assertIn("Not established by this view: actual checkout, execution-to-input binding, installed version", offline)
+        self.assertIn(f"Workflow: {PATH}; static job: test", offline)
+        self.assertIn(f"Present: original selected workflow text ({source.source_id})." if retained else
+                      f"Present: exact selected workflow reference only ({source.source_id}); no retained text.", offline)
+        expected = {
+            "declared": "No exact-head run/attempt/job install-step witness binds this declared command to its actual input.",
+            "ambiguous": "Retained workflow text does not establish one admitted install occurrence",
+            "missing": "Selected exact-head workflow text unavailable or not retained",
+            "observed": "The recorded run inventory prevented the static fallback",
+            "ci_error": "Exact-head run inventory unresolved; the static fallback was not admitted.",
+            "unsupported": "The selected dependency transition or input scope is not admitted",
+        }[case]
+        self.assertIn("Missing or unresolved link: " + expected, offline)
+        self.assertIn("Next evidence needed:", offline)
+        self.assertIn("Present: static install declaration for requirements.txt" if case == "declared" else
+                      f"Declaration not established: {reason}.", offline)
+        if case != "declared":
+            self.assertNotIn("Present: static install declaration", offline)
+        with patch("upgradepilot.cli.investigate_public_pull_request") as acquire:
+            code, saved = run_cli(["--open-report", str(self.root/"report.json")])
+            acquire.assert_not_called()
+        self.assertEqual(code, 0)
+        self.assertEqual(saved, offline.split("Selected workflow source:", 1)[0])
         body = live.split("Workspace lineage:", 1)[0].replace("Mode: new investigation report", "Mode: saved report; no live refresh")
         self.assertEqual(body, offline.split("Selected workflow source:", 1)[0])
         status, text = self.open(path, revision_id, "--show-source", source.source_id)
@@ -128,6 +160,23 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
     def test_failed_inventory_refusal_delivered_with_exit_three(self):
         self.check_saved("ci_error", "ci_inventory_unresolved", False)
 
+    def test_unsupported_transition_retains_explicit_selection_gap(self):
+        self.check_saved("unsupported", "dependency_change_unsupported", False)
+        self.h.actions_client.get_exact_head_workflow_runs.assert_not_called()
+        self.assertNotIn(PATH, [c.args[1] for c in self.h.repository_client.get_exact_head_text_file.call_args_list])
+
+    def test_gap_is_presentation_only_and_unselected_report_unchanged(self):
+        result = investigate_public_pull_request("example/project", 7, **self.h.kwargs())
+        report = project_investigation_report(result)
+        output = render_investigation_report(report)
+        self.assertIn("renderer version: 19", output)
+        self.assertNotIn("Selected install evidence gap", output)
+        _, _, opened = self.check_saved("declared", "direct_requirements_install_declared", True)
+        before = encode_report(opened.report)
+        render_investigation_report(opened.report, saved=True)
+        self.assertEqual(encode_report(opened.report), before)
+        self.assertEqual(opened.report.generator_version, "8")
+
     def test_earlier_revision_has_only_original_selected_native_view(self):
         path, revision_id, opened = self.check_saved("declared", "direct_requirements_install_declared", True)
         store = CheckpointStore.open(path, read_only=True)
@@ -140,6 +189,9 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
         self.assertIn("retained ordinary report/action absent", view)
         self.assertIn("Declared in workflow", view)
         self.assertNotIn("Maintainer action:", view)
+        self.assertIn("Selected install evidence gap", view)
+        self.assertIn("PR-wide CI assessment: not delivered in this view.", view)
+        self.assertIn("Missing or unresolved link: No exact-head run/attempt/job install-step witness", view)
         self.assertIn("Later revisions excluded: 1", view)
         code, source = self.open(path, old_id, "--show-source", "source-1")
         self.assertEqual(code, 0)
