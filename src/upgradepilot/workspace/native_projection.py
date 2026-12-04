@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import posixpath
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from typing import cast
 
@@ -22,6 +23,7 @@ from ..caller_signature.evidence import SourceAnalysisRun
 from ..caller_signature.source_evidence import CallerSignatureSources
 from ..ci.consumption import StaticDependencyConsumptionEvidence
 from ..ci.job_log_diagnostic import CIJobLogDiagnostic
+from ..ci.selected_workflow import SelectedWorkflowObservation, WORKFLOW_TEXT_LIMIT
 from ..ci.dependency_state import (
     RequirementSatisfiedAtCommandCompletion,
     RequirementStateBlockingSemanticEvidence,
@@ -32,6 +34,7 @@ from ..ci.workflow_runtime_correlation import find_correlated_runtime_step
 from ..dependency.change import DependencyChangeProblem, DependencyVersionChange
 from ..dependency.environment import (
     DependencySourceContext,
+    RequirementsFileDependencyContext,
     PyprojectDependencyGroupContext,
     PyprojectOptionalExtraDependencyContext,
     UvLockDependencyContext,
@@ -170,12 +173,12 @@ def _decode(records: dict[str, CapturedNativeRecord], family: str, *, sources: C
             "missing_native_material",
             f"Incomplete or substituted inputs for {family!r}.",
         )
-    # Two edges explicitly allow unexecuted input operations: an upstream problem can
-    # record relevance without target acquisition; post can carry pre forward without
-    # relevance. All other recorded consumers require a recorded immediate input.
+    # These edges can refer to an explicitly unperformed operation. Each consumer
+    # checks its own refusal/carry-forward semantics; absence is not positive evidence.
     optional_operation = {
         "target_relevance": "target_python",
         "python_support_post_assessment": "target_relevance",
+        "selected_workflow": "ci_coverage",
     }.get(family)
     if record.outcome == "recorded" and any(
         records[name].outcome != "recorded"
@@ -881,6 +884,65 @@ def reconstruct_caller_signature_projection(
                 raise _invalid("Python scenario dependency path differs from investigation inputs.")
     run = cast(SourceAnalysisRun | None, _decode(records, "caller_signature_comparison", sources=sources))
     return CallerSignatureNativeProjection(inputs, sources, run)
+
+
+def reconstruct_selected_workflow(
+    boundary: CapturedNativeBoundary, *, expected_target: ExactInvestigationTarget,
+) -> SelectedWorkflowObservation | None:
+    """Decode the recorded selection without reparsing workflow or invoking providers."""
+    records = validate_native_boundary(boundary, expected_target=expected_target)
+    if "selected_workflow" not in records:
+        return None
+    inputs = _inputs(records, expected_target)
+    observed = cast(SelectedWorkflowObservation, _decode(records, "selected_workflow"))
+    if observed is None or not observed.reason:
+        raise _invalid("Selected workflow record lacks its disposition.")
+    if (observed.repository, observed.revision) != (expected_target.repository, expected_target.head_sha):
+        raise NativeReconstructionError("wrong_target", "Selected workflow differs from the frozen PR head.")
+    source = observed.workflow
+    if source is not None:
+        if (source.repository, source.revision, source.path) != (
+            observed.repository, observed.revision, observed.selection.workflow_path,
+        ):
+            raise _invalid("Selected workflow source differs from the recorded selection.")
+        if len(source.content.encode("utf-8")) > WORKFLOW_TEXT_LIMIT or observed.retrieved_at is None:
+            raise _invalid("Selected workflow has missing or oversized retained source.")
+        try:
+            if datetime.fromisoformat(observed.retrieved_at).utcoffset() is None:
+                raise ValueError("Missing timezone")
+        except ValueError as error:
+            raise _invalid("Selected workflow retrieval time is invalid.") from error
+    elif observed.retrieved_at is not None:
+        raise _invalid("Unavailable workflow cannot carry a source retrieval time.")
+    declaration = observed.declaration
+    if (declaration is not None) != (observed.reason == "direct_requirements_install_declared"):
+        raise _invalid("Selected workflow declaration and disposition disagree.")
+    coverage = _decode(records, "ci_coverage")
+    if coverage is None:
+        expected_reason = ("dependency_change_unsupported" if expected_target.normalized_package is None
+                           else "ci_inventory_unresolved")
+        if observed.reason != expected_reason or source is not None or declaration is not None:
+            raise _invalid("Unperformed CI inventory cannot admit a selected source lookup.")
+    elif not isinstance(coverage, DependencyCICoverageResult):
+        raise _invalid("Selected workflow has invalid CI inventory basis.")
+    elif coverage.reason != "no_exact_head_workflows":
+        if observed.reason != "exact_head_ci_present" or source is not None or declaration is not None:
+            raise _invalid("Existing CI inventory cannot admit the selected fallback lookup.")
+    elif coverage.workflows or observed.reason in {
+        "dependency_change_unsupported", "ci_inventory_unresolved", "exact_head_ci_present",
+    }:
+        raise _invalid("Selected workflow disposition conflicts with retained CI inventory.")
+    if declaration is not None:
+        contexts = inputs.source_contexts
+        if (source is None or len(contexts) != 1
+                or not isinstance(contexts[0], RequirementsFileDependencyContext)
+                or contexts[0].source_path != declaration.source_path
+                or declaration.step_index < 0 or declaration.run_line < 1
+                or declaration.command_order < 0
+                or not 0 <= declaration.command_start_row <= declaration.command_end_row
+                or not declaration.command):
+            raise _invalid("Selected workflow lacks its retained declaration basis.")
+    return observed
 
 
 def reconstruct_pull_request_description(

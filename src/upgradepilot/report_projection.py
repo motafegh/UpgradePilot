@@ -29,6 +29,7 @@ from .ci.dependency_exercise import (
 )
 from .ci.consumption import StaticDependencyConsumptionEvidence
 from .ci.job_log_diagnostic import CIJobLogDiagnostic
+from .ci.selected_workflow import SelectedWorkflowObservation
 from .ci.dependency_state import (
     RequirementSatisfiedAtCommandCompletion,
     RuntimeDependencyStateResult,
@@ -323,7 +324,7 @@ def project_investigation_report(
         workflow_inputs=result.ci_workflow_inputs,
         acquisition_error=result.ci_acquisition_error,
     )
-    _project_selected_workflow(p)
+    _project_selected_workflow(p, result.selected_workflow)
     _project_packages(p)
     _project_upstream(p)
     _project_artifact(p)
@@ -365,8 +366,7 @@ def project_investigation_report(
     )
 
 
-def _project_selected_workflow(p: _ReportProjection) -> None:
-    observation = p.result.selected_workflow
+def _project_selected_workflow(p: _ReportEvidence, observation: SelectedWorkflowObservation | None) -> None:
     if observation is None:
         return
     selection = observation.selection
@@ -414,6 +414,40 @@ def _project_selected_workflow(p: _ReportProjection) -> None:
         proposition="One selected exact-head source declaration, not runtime evidence.",
         facts=facts, source_ids=(ref,), limitations=limits,
     )
+
+
+def project_selected_workflow_view(observation: SelectedWorkflowObservation) -> CIReport:
+    """A narrow native-only consumer when the exact ordinary report was not delivered."""
+    evidence = _ReportEvidence()
+    _project_selected_workflow(evidence, observation)
+    return CIReport(
+        (), tuple(evidence.assessments), tuple(evidence.findings),
+        tuple(evidence.unknowns), tuple(evidence.sources),
+        ("Selected static declaration only; retained ordinary report/action absent.",),
+    )
+
+
+def validate_selected_workflow_report(
+    report: InvestigationReport, observation: SelectedWorkflowObservation,
+) -> None:
+    """Check that the retained report copied this exact native observation.
+
+    Compare the existing typed projection, not a newly generated investigation report.
+    Source IDs are report-local; all other source/assessment fields must agree.
+    """
+    expected = _ReportEvidence()
+    _project_selected_workflow(expected, observation)
+    wanted, = expected.assessments
+    actual = next((a for a in report.assessments if a.assessment_id == wanted.assessment_id), None)
+    if actual is None or len(actual.source_ids) != len(wanted.source_ids):
+        raise ReportValidationError("Selected workflow report lacks the native observation.")
+    if replace(wanted, source_ids=actual.source_ids) != actual:
+        raise ReportValidationError("Selected workflow report differs from the native observation.")
+    by_id = {source.source_id: source for source in report.sources}
+    expected_by_id = {source.source_id: source for source in expected.sources}
+    for expected_id, actual_id in zip(wanted.source_ids, actual.source_ids, strict=True):
+        if replace(expected_by_id[expected_id], source_id=actual_id) != by_id.get(actual_id):
+            raise ReportValidationError("Selected workflow report source differs from native provenance.")
 
 
 def _project_pull_request_source(

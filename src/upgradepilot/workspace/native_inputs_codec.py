@@ -10,6 +10,8 @@ from datetime import datetime
 
 from packaging.version import Version
 
+from upgradepilot.ci.selected_workflow import DeclaredInstall, SelectedWorkflowObservation
+from upgradepilot.github.workflow_definition import SelectedWorkflowJob
 from upgradepilot.dependency.change import (
     DependencyChangeProblem,
     DependencyChangeSourceEvidence,
@@ -94,6 +96,21 @@ from upgradepilot.workspace.native_representation import (
 
 # This is an admitted representation table, not a runtime dataclass discovery mechanism.
 LAYOUTS = (
+    RecordLayout("selected_workflow_job", SelectedWorkflowJob, (
+        ("workflow_path", str), ("job", str),
+    )),
+    RecordLayout("declared_install", DeclaredInstall, (
+        ("source_path", str), ("step_index", int), ("run_line", int),
+        ("command_order", int), ("command_start_row", int), ("command_end_row", int),
+        ("command", str), ("working_directory", str),
+    )),
+    RecordLayout("selected_workflow_observation", SelectedWorkflowObservation, (
+        ("selection", RecordRef("selected_workflow_job")),
+        ("repository", str), ("revision", str), ("reason", str),
+        ("workflow", Either((RecordRef("repository_text_file"), type(None)))),
+        ("retrieved_at", Either((str, type(None)))),
+        ("declaration", Either((RecordRef("declared_install"), type(None)))),
+    )),
     RecordLayout(
         "pull_request_description_observation",
         PullRequestDescriptionObservation,

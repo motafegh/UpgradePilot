@@ -613,20 +613,25 @@ def investigate_public_pull_request(
                     )
                     native_capture.capture_relevance(target_python_relevance_result)
 
+    if selected_workflow_job is not None and selected_workflow is None:
+        selected_workflow = SelectedWorkflowObservation(
+            selected_workflow_job, pull_request.repository, pull_request.head_sha,
+            "dependency_change_unsupported",
+        )
+    if selected_workflow is not None:
+        native_capture.capture_selected_workflow(selected_workflow)
     if ci_acquisition_error is None:
         native_capture.complete()
         workspace_host.publish_native_progress(native_capture.snapshot())
+    elif selected_workflow is not None:
+        # Publish only actual staged progress; the failed CI branch stays unperformed.
+        workspace_host.publish_native_progress(native_capture.partial_snapshot())
     workspace_host.terminate(
         workspace_host.lineage_id,
         "completed" if ci_acquisition_error is None else "failed",
         "Normal procedural completion; investigation adequacy is not established."
         if ci_acquisition_error is None else ci_acquisition_error.detail,
     )
-    if selected_workflow_job is not None and selected_workflow is None:
-        selected_workflow = SelectedWorkflowObservation(
-            selected_workflow_job, pull_request.repository, pull_request.head_sha,
-            "dependency_change_unsupported",
-        )
     return PublicPullRequestInvestigation(
         workspace_revision=workspace_host.current,
         pull_request=pull_request,

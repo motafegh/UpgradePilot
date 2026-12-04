@@ -1,4 +1,4 @@
-"""Application delivery and historical opening for the explicit source-only profile.
+"""Application delivery and historical opening for explicit report profiles.
 
 ``investigate_and_deliver_caller_signature`` composes the normal acquisition stages
 with report generation and lifecycle publication. Its outcome separates producer,
@@ -16,13 +16,14 @@ from typing import Literal
 from .caller_signature.acquisition import AcquisitionSession
 from .caller_signature.sample_python import SelectedSamplePythonJob
 from .ci.job_log_diagnostic import SelectedCIJob
+from .ci.selected_workflow import SelectedWorkflowObservation
 from .github.actions import GitHubActionsClient
 from .github.api import GitHubAcquisitionError, GitHubResponseError
 from .github.identity import UpgradePilotInputError
 from .investigation import investigate_caller_signature_progress
 from .report import InvestigationReport
 from .report_file import ReportValidationError, decode_report, encode_report
-from .report_projection import project_caller_signature_report
+from .report_projection import project_caller_signature_report, validate_selected_workflow_report
 from .workspace.checkpoint_revision import CheckpointRevision, CheckpointStorageError, StoredCheckpoint
 from .workspace.checkpoint_store import CheckpointStore
 from .workspace.lifecycle_boundary import CapturedLifecycleRecord, reconstruct_lifecycle_history
@@ -32,9 +33,10 @@ from .workspace.lifecycle_records import (
 )
 from .workspace.native_projection import (
     CallerSignatureNativeProjection, reconstruct_caller_signature_projection,
-    reconstruct_ci_job_log_diagnostic,
+    reconstruct_ci_job_log_diagnostic, reconstruct_selected_workflow,
 )
 from .workspace.native_representation import NativeReconstructionError
+from .workspace.native_boundary import ExactInvestigationTarget
 
 REPORT_REPRESENTATION = "upgradepilot-investigation-report/schema1"
 REPORT_METHOD = LifecycleMethodIdentity(
@@ -47,6 +49,11 @@ REPORT_METHOD_WITH_CI = LifecycleMethodIdentity(
     "report_projection.project_caller_signature_report",
     "2", None, REPORT_REPRESENTATION, None,
     ("Explicit caller/signature plus selected historical CI log; no causal or action permission.",),
+)
+SELECTED_WORKFLOW_REPORT_METHOD = LifecycleMethodIdentity(
+    "report.projection", "report_projection.project_investigation_report", "selected-workflow/1",
+    None, REPORT_REPRESENTATION, None,
+    ("Ordinary report with one explicit static workflow selection; no runtime or action permission.",),
 )
 type DeliveryStage = Literal["input", "acquisition", "response", "analysis", "report", "publication"]
 type PublicationInspection = Literal["not_attempted", "published", "not_published", "unknown"]
@@ -74,7 +81,7 @@ class CallerSignatureDelivery:
         return self.last_acknowledged_revision
 
 
-def _publication_handoff(host: InvestigationWorkspaceHost, report: InvestigationReport | None,
+def workspace_publication_handoff(host: InvestigationWorkspaceHost, report: InvestigationReport | None,
                          problems: tuple[DeliveryProblem, ...] | list[DeliveryProblem]) -> CallerSignatureDelivery:
     attempted = host.unacknowledged_revision
     status: PublicationInspection = "not_attempted"
@@ -141,7 +148,7 @@ def investigate_and_deliver_caller_signature(
                 for record in history.records
             )
             stage = "analysis" if analysis_started else "acquisition"
-        return _publication_handoff(host, None, (_failure(stage, error),))
+        return workspace_publication_handoff(host, None, (_failure(stage, error),))
 
     try:
         native = reconstruct_caller_signature_projection(revision.boundary, expected_target=revision.boundary.target)
@@ -181,8 +188,62 @@ def investigate_and_deliver_caller_signature(
     except Exception as error:
         stage = "publication" if host.publication_blocked else "report"
         problems.append(_failure(stage, error))
-        return _publication_handoff(host, None, problems)
-    return _publication_handoff(host, report, problems)
+        return workspace_publication_handoff(host, None, problems)
+    return workspace_publication_handoff(host, report, problems)
+
+
+def _validate_selected_report_target(report: InvestigationReport, target: ExactInvestigationTarget) -> None:
+    identity = {fact.name: fact.value for fact in report.identity}
+    if any(identity.get(key) != value for key, value in (
+        ("repository", target.repository), ("pull_number", str(target.pull_number)),
+        ("base_sha", target.base_sha), ("head_sha", target.head_sha),
+    )):
+        raise NativeReconstructionError("wrong_target", "Report target differs from selected revision.")
+    dependency = next(a for a in report.assessments if a.assessment_id == "dependency")
+    facts = {fact.name: fact.value for fact in dependency.facts}
+    if target.normalized_package is None:
+        if dependency.state == "supported":
+            raise NativeReconstructionError("invalid_report_basis", "Report has an unretained dependency transition.")
+    elif dependency.state != "supported" or any(facts.get(key) != value for key, value in (
+        ("normalized_package", target.normalized_package), ("old_version", target.old_version),
+        ("proposed_version", target.proposed_version),
+    )):
+        raise NativeReconstructionError("invalid_report_basis", "Report dependency transition differs from selected revision.")
+
+
+def deliver_selected_workflow_report(
+    host: InvestigationWorkspaceHost, report: InvestigationReport,
+) -> CallerSignatureDelivery:
+    """Publish the already-produced ordinary report to its exact native revision."""
+    try:
+        revision = host.current
+        if revision is None:
+            raise NativeReconstructionError("missing_native_material", "No selected workflow revision.")
+        observation = reconstruct_selected_workflow(revision.boundary, expected_target=revision.boundary.target)
+        if observation is None:
+            raise NativeReconstructionError("missing_native_material", "Selected workflow not captured.")
+        encoded = encode_report(report)
+        _validate_selected_report_target(report, revision.boundary.target)
+        validate_selected_workflow_report(report, observation)
+        if report.action.state != "abstain":
+            raise ReportValidationError("Selected-workflow delivery does not admit a non-abstention action.")
+        method = SELECTED_WORKFLOW_REPORT_METHOD
+        host.configure(authority=None, capabilities=(), methods=(method,))
+        ids = tuple(record.record_id for record in revision.boundary.records)
+        purpose = host.add_purpose(
+            InvestigationNeed("report_delivery", "Deliver the ordinary selected-workflow report.", revision.revision_id),
+            native_record_ids=ids,
+        )
+        view = host.prepare_view(
+            "selected-workflow-report", ids,
+            selection_limit="Exact native selection plus existing ordinary report; not a full native migration.",
+        )
+        host.deliver_view(purpose, view.view_id, representation=REPORT_REPRESENTATION,
+                          content=encoded.decode("utf-8"), method=method)
+    except Exception as error:
+        stage = "publication" if host.publication_blocked else "report"
+        return workspace_publication_handoff(host, None, (_failure(stage, error),))
+    return workspace_publication_handoff(host, report, ())
 
 
 @dataclass(frozen=True)
@@ -191,6 +252,7 @@ class OpenedCallerSignatureCheckpoint:
     native: CallerSignatureNativeProjection
     report: InvestigationReport | None
     termination: ProceduralTermination | None = None
+    selected_workflow: SelectedWorkflowObservation | None = None
 
 
 def retained_report_presence(revision: CheckpointRevision) -> bool:
@@ -208,7 +270,9 @@ def _is_report_delivery(record: CapturedLifecycleRecord, value: ViewDelivery) ->
     # Future report encodings are present-but-unsupported, not absent. Recognition
     # never dispatches a decoder named by retained content.
     return value.representation.startswith("upgradepilot-investigation-report/") or (
-        record.method.owner == REPORT_METHOD.owner and record.method.method == REPORT_METHOD.method
+        record.method.owner == REPORT_METHOD.owner and record.method.method in (
+            REPORT_METHOD.method, SELECTED_WORKFLOW_REPORT_METHOD.method,
+        )
     )
 
 
@@ -223,6 +287,7 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
     selected = store.read_selected_revision(revision_id)
     revision = selected.revision
     native = reconstruct_caller_signature_projection(revision.boundary, expected_target=revision.boundary.target)
+    observation = reconstruct_selected_workflow(revision.boundary, expected_target=revision.boundary.target)
     reports = []
     termination = None
     if revision.lifecycle_history is not None:
@@ -238,9 +303,12 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
             if isinstance(value, ProceduralTermination) and value.run_id == revision.lineage_id:
                 termination = value
             if isinstance(value, ViewDelivery) and _is_report_delivery(record, value):
-                if record.method not in (REPORT_METHOD, REPORT_METHOD_WITH_CI) or value.representation != REPORT_REPRESENTATION:
+                if record.method not in (REPORT_METHOD, REPORT_METHOD_WITH_CI, SELECTED_WORKFLOW_REPORT_METHOD) or value.representation != REPORT_REPRESENTATION:
                     raise NativeReconstructionError("unsupported_report_projection", "No installed report delivery support.")
                 has_ci = any(r.family == "ci_job_log_diagnostic" for r in revision.boundary.records)
+                has_selected = any(r.family == "selected_workflow" for r in revision.boundary.records)
+                if (record.method == SELECTED_WORKFLOW_REPORT_METHOD) != has_selected:
+                    raise NativeReconstructionError("invalid_report_basis", "Selected workflow profile does not match retained native basis.")
                 if (record.method == REPORT_METHOD_WITH_CI) != has_ci:
                     raise NativeReconstructionError("invalid_report_basis", "CI log profile does not match retained native basis.")
                 if has_ci:
@@ -256,7 +324,14 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
                                 base_sha=target.base_sha, head_sha=target.head_sha)
                 if any(identity.get(k) != v for k, v in expected.items()):
                     raise NativeReconstructionError("wrong_target", "Retained report target differs from selected revision.")
+                if has_selected:
+                    if observation is None:
+                        raise NativeReconstructionError("missing_native_material", "Selected workflow observation unavailable.")
+                    _validate_selected_report_target(report, target)
+                    validate_selected_workflow_report(report, observation)
+                    if report.action.state != "abstain":
+                        raise ReportValidationError("Selected-workflow delivery does not admit a non-abstention action.")
                 reports.append(report)
     if len(reports) > 1:
         raise NativeReconstructionError("ambiguous_report_delivery", "Multiple report deliveries require explicit selection support.")
-    return OpenedCallerSignatureCheckpoint(selected, native, reports[0] if reports else None, termination)
+    return OpenedCallerSignatureCheckpoint(selected, native, reports[0] if reports else None, termination, observation)

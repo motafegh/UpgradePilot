@@ -19,6 +19,7 @@ from ..ci.dependency_exercise import (
 )
 from ..ci.dependency_state import RuntimeDependencyStateResult
 from ..ci.job_log_diagnostic import CIJobLogDiagnostic
+from ..ci.selected_workflow import SelectedWorkflowObservation
 from ..caller_signature.evidence import SourceAnalysisRun
 from ..caller_signature.source_evidence import CallerSignatureSources
 from ..caller_signature.source_codec import source_codec_version
@@ -192,6 +193,20 @@ class NativeInvestigationCapture:
                 family, value, method=SCOPED_CI_FAMILIES[family][1],
                 version=contract.producer_version, codec_version=codec_version,
             )
+
+    def capture_selected_workflow(self, observation: SelectedWorkflowObservation) -> None:
+        """Retain the opt-in source observation, not a runtime CI result."""
+        assert self._target is not None
+        if (observation.repository, observation.revision) != (
+            self._target.repository, self._target.head_sha,
+        ):
+            raise ValueError("Selected workflow belongs to another target.")
+        contract = family_contract("selected_workflow")
+        self._record(
+            "selected_workflow", observation,
+            method=contract.producer_method, version=contract.producer_version,
+            gaps=("actual_execution_and_consumption_not_established",),
+        )
 
     def capture_ci_job_log(self, observation: CIJobLogDiagnostic) -> None:
         """Record one opt-in typed job-log observation at the existing PR target."""

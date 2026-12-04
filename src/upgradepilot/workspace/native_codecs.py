@@ -187,6 +187,11 @@ FAMILY_CONTRACTS = {
 # Opt-in, additional native material is not a new default capture placeholder.
 # Existing family ordering/count and historical default snapshots stay unchanged.
 _OPTIONAL_FAMILY_CONTRACTS = {
+    "selected_workflow": NativeFamilyContract(
+        "ci.selected_workflow", RecordRef("selected_workflow_observation"),
+        ("investigation_inputs", "ci_coverage"),
+        "workspace.native_capture.NativeInvestigationCapture.capture_selected_workflow", "1",
+    ),
     "ci_job_log_diagnostic": NativeFamilyContract(
         "ci.job_log_diagnostic", _optional("ci_job_log_diagnostic"),
         ("investigation_inputs",),

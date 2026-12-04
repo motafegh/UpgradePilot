@@ -20,7 +20,7 @@ from .github.actions import GitHubActionsClient
 from .github.workflow_definition import SelectedWorkflowJob
 from .caller_signature_delivery import (
     investigate_and_deliver_caller_signature, open_caller_signature_checkpoint,
-    retained_report_presence,
+    retained_report_presence, deliver_selected_workflow_report, workspace_publication_handoff,
 )
 from .github.api import GitHubAcquisitionError, GitHubResponseError
 from .github.identity import UpgradePilotInputError, validate_commit_sha
@@ -28,7 +28,7 @@ from .investigation import investigate_public_pull_request
 from .investigation_inputs import PullRequestRevisionMismatch
 from .report import (
     ReportFact, ReportSource, ReportSourceUnavailable, render_investigation_report,
-    render_original_source, render_report_facts, render_report_source,
+    render_original_source, render_report_facts, render_report_source, render_ci_report,
 )
 from .report_file import (
     ReportSaveError,
@@ -36,7 +36,7 @@ from .report_file import (
     read_report,
     save_report,
 )
-from .report_projection import project_investigation_report
+from .report_projection import project_investigation_report, project_selected_workflow_view
 from .workspace.native_representation import NativeReconstructionError
 from .workspace.checkpoint_revision import CheckpointRevision, CheckpointStorageError
 from .workspace.checkpoint_store import CheckpointStore
@@ -113,7 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--follow-adapter-calls", action="store_true",
                         help="Use reached adapter calls to seek one exact changed-module pair within source limits.")
     parser.add_argument("--workspace-store", metavar="PATH",
-                        help="Explicit private store outside Git checkouts for caller/signature progress.")
+                        help="Explicit private store for caller/signature or selected-workflow report delivery.")
     parser.add_argument("--open-workspace", metavar="PATH",
                         help="Open one exact retained Workspace revision offline.")
     parser.add_argument("--revision", metavar="REVISION_ID", help="Exact revision for --open-workspace.")
@@ -217,8 +217,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.repository is None or args.pull_number is None:
         parser.error("repository and pull_number are required for an investigation")
-    if args.workspace_store is not None and args.evidence_profile not in {"caller-signature", "caller-signature-ci"}:
-        parser.error("--workspace-store requires an explicit caller-signature evidence profile")
+    if (args.workspace_store is not None and selected_workflow_job is None
+            and args.evidence_profile not in {"caller-signature", "caller-signature-ci"}):
+        parser.error("--workspace-store requires explicit caller-signature or selected workflow evidence.")
     auth_mode = args.github_auth or "anonymous"
     # Public investigations must not silently adopt an unrelated shell credential.
     token = None
@@ -231,6 +232,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
     if args.evidence_profile in {"caller-signature", "caller-signature-ci"}:
         return _run_caller_signature(args, token, python_job)
+    store_path = Path(args.workspace_store).absolute() if args.workspace_store else None
+    host = None
+    if store_path is not None:
+        try:
+            store = (CheckpointStore.open(store_path) if store_path.exists()
+                     else CheckpointStore.create(store_path, schema_version=2))
+            host = InvestigationWorkspaceHost(store=store)
+        except CheckpointStorageError as error:
+            print(f"Workspace publication unavailable: {error.reason}")
+            return 11
     try:
         investigation = investigate_public_pull_request(
             args.repository,
@@ -239,6 +250,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             expected_base=args.expected_base,
             expected_head=args.expected_head,
             **({"selected_workflow_job": selected_workflow_job} if selected_workflow_job is not None else {}),
+            **({"workspace_host": host} if host is not None else {}),
         )
     except UpgradePilotInputError as exc:
         print(f"Input rejected: {exc}")
@@ -254,24 +266,52 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("GitHub response could not establish the required evidence.")
         print(f"Detail: {exc}")
         return 4
+    except CheckpointStorageError as exc:
+        print(f"Workspace publication unavailable: {exc.reason}")
+        if host is not None:
+            handoff = workspace_publication_handoff(host, None, ())
+            _print_workspace_handoff(handoff.recoverable_revision, store_path=store_path,
+                                     attempted=handoff.attempted_revision, attempt_status=handoff.attempt_status,
+                                     last_acknowledged=handoff.last_acknowledged_revision)
+        return 11
     except NativeReconstructionError as exc:
         print(f"Investigation evidence rejected: {exc}")
         return 8
+    except Exception:
+        if host is None or not host.publication_blocked:
+            raise
+        handoff = workspace_publication_handoff(host, None, ())
+        print("Workspace publication acknowledgement unavailable.")
+        _print_workspace_handoff(handoff.recoverable_revision, store_path=store_path,
+                                 attempted=handoff.attempted_revision, attempt_status=handoff.attempt_status,
+                                 last_acknowledged=handoff.last_acknowledged_revision)
+        return 11
 
     try:
         report = project_investigation_report(investigation, auth_mode=auth_mode)
     except (NativeReconstructionError, ReportValidationError) as exc:
         print(f"Report projection rejected: {exc}")
+        if host is not None:
+            _print_workspace_handoff(host.current, store_path=store_path)
         return 8
     print(render_investigation_report(report))
+    exit_code = 3 if investigation.ci_acquisition_error is not None else 0
+    if host is not None:
+        delivery = deliver_selected_workflow_report(host, report)
+        for problem in delivery.problems:
+            _safe_print(f"Workspace report delivery problem: {problem.stage}; {problem.reason}; {problem.detail}")
+            exit_code = 11 if problem.stage == "publication" else 8
+        _print_workspace_handoff(delivery.recoverable_revision, store_path=store_path,
+                                 attempted=delivery.attempted_revision, attempt_status=delivery.attempt_status,
+                                 last_acknowledged=delivery.last_acknowledged_revision)
     if args.save_report is not None:
         try:
             save_report(report, args.save_report)
         except ReportSaveError as exc:
             print(f"Report save failed: {exc}")
-            return 5
+            return (exit_code or 5) if host is not None else 5
         print(f"Saved report: {args.save_report}")
-    return 3 if investigation.ci_acquisition_error is not None else 0
+    return exit_code
 
 
 __all__ = ("build_parser", "main")
@@ -294,7 +334,10 @@ def _print_workspace_handoff(
         return
     families = {r.family for r in revision.boundary.records if r.outcome == "recorded"}
     _safe_print(f"Workspace lineage: {revision.lineage_id}\nConfirmed revision: {revision.revision_id}")
-    print(f"Retained sources: {'caller_signature_sources' in families}; comparison: {'caller_signature_comparison' in families}; report: {retained_report_presence(revision)}")
+    if "selected_workflow" in families:
+        print(f"Selected workflow observation: retained; report: {retained_report_presence(revision)}")
+    else:
+        print(f"Retained sources: {'caller_signature_sources' in families}; comparison: {'caller_signature_comparison' in families}; report: {retained_report_presence(revision)}")
     if store_path is None:
         print("Workspace durability: volatile-only.")
     else:
@@ -378,6 +421,24 @@ def _open_workspace(path: str, revision_id: str, source_id: str | None) -> int:
             print(f"Source unavailable: {error}")
             return 7
         print(display)
+    elif opened.selected_workflow is not None:
+        view = project_selected_workflow_view(opened.selected_workflow)
+        if source_id:
+            source = next((s for s in view.sources if s.source_id == source_id), None)
+            if source is None or source.kind != "workflow_source":
+                print("Source unavailable: unknown retained workflow identity.")
+                return 7
+            try:
+                print(render_original_source(source, context=(f"Workspace revision: {revision.revision_id}",)))
+            except ReportSourceUnavailable as error:
+                print(f"Source unavailable: {error}")
+                return 7
+        else:
+            print("Selected static workflow checkpoint; retained ordinary report/action absent.")
+            print(render_ci_report(view))
+            source = next(s for s in view.sources if s.kind == "workflow_source")
+            if source.retention == "retained_text":
+                print(f"Inspect retained workflow with --show-source {source.source_id}.")
     else:
         native = opened.native
         catalog = native.sources.catalog if native.sources else None
@@ -405,6 +466,11 @@ def _open_workspace(path: str, revision_id: str, source_id: str | None) -> int:
             if catalog:
                 for file in catalog.files:
                     _safe_print(f"Retained file: {catalog.descriptor(file)['file_id']} {file.path}")
+    if opened.selected_workflow is not None:
+        selection = opened.selected_workflow
+        print("Selected workflow source: " + ("retained text" if selection.workflow is not None else "no retained text; reference only"))
+        _safe_print("Selected workflow disposition: " + ("declared" if selection.declaration is not None else "unresolved") + f" ({selection.reason})")
+        print("Selected workflow alone establishes neither actual checkout, execution, installation or resolution nor maintainer advice.")
     print(f"Later revisions excluded: {len(opened.selected.excluded_successor_ids)}")
     _print_workspace_handoff(revision, store_path=Path(path).absolute())
     return 0
