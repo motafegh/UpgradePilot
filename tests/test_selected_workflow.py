@@ -181,6 +181,8 @@ class SelectedWorkflowDeliveryTests(unittest.TestCase):
                 self.assertEqual(status, 0)
             report = read_report(saved)
             comparison = project_investigation_report(baseline)
+            self.assertEqual(comparison.generator_version, "7")
+            self.assertEqual(report.generator_version, "8")
             for assessment in ("ci", "runtime"):
                 self.assertEqual(
                     next(a for a in report.assessments if a.assessment_id == assessment),

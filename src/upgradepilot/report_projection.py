@@ -343,7 +343,7 @@ def project_investigation_report(
     return InvestigationReport(
         str(uuid4()),
         produced.astimezone(UTC).isoformat(),
-        "8",
+        "8" if result.selected_workflow is not None else "7",
         product_version,
         auth_mode,
         (
