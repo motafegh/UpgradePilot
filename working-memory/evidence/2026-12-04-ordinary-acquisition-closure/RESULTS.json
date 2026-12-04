@@ -1,0 +1,466 @@
+{
+  "controlled": {
+    "distinct-no-reuse": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "supported_not_correlated",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "evaluated"
+      },
+      "categories": {
+        "job_rows": {
+          "decoded_bytes": 24376,
+          "requests": 22
+        },
+        "pr": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "release": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        },
+        "run_detail": {
+          "decoded_bytes": 326976,
+          "requests": 22
+        },
+        "run_list": {
+          "decoded_bytes": 326816,
+          "requests": 1
+        },
+        "workflow_definition": {
+          "decoded_bytes": 52162,
+          "requests": 22
+        }
+      },
+      "constructed_jobs_per_run": 6,
+      "constructed_runs": 22,
+      "decoded_bytes": 964029,
+      "exit": 0,
+      "github": 70,
+      "local_seconds": 0.2555,
+      "report_sha256": "7b9124354fe1ed50dabcfc41b0dbbbce90a02fd41b8b1800c3658d089426e2fe",
+      "requests": 72,
+      "retained_job_lists": 22,
+      "retained_jobs": 132,
+      "saved_bytes": 1027118
+    },
+    "high-cap-50": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "acquisition_failed",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "not evaluated"
+      },
+      "categories": {
+        "job_rows": {
+          "decoded_bytes": 566550,
+          "requests": 46
+        },
+        "pr": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "release": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        },
+        "run_list": {
+          "decoded_bytes": 297108,
+          "requests": 1
+        }
+      },
+      "constructed_jobs_per_run": 201,
+      "constructed_runs": 20,
+      "decoded_bytes": 1097357,
+      "exit": 3,
+      "github": 50,
+      "local_seconds": 0.1864,
+      "report_sha256": "5a53c36e3046bcf717992ded0fae727703bb79fda4577360fa4840c3cae99c3d",
+      "requests": 52,
+      "retained_job_lists": 15,
+      "retained_jobs": 3015,
+      "saved_bytes": 2465945
+    },
+    "high-exact-reuse": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "supported_not_correlated",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "evaluated"
+      },
+      "categories": {
+        "job_rows": {
+          "decoded_bytes": 731240,
+          "requests": 60
+        },
+        "pr": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "release": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        },
+        "run_detail": {
+          "decoded_bytes": 297030,
+          "requests": 20
+        },
+        "run_list": {
+          "decoded_bytes": 297108,
+          "requests": 1
+        },
+        "workflow_definition": {
+          "decoded_bytes": 2321,
+          "requests": 1
+        }
+      },
+      "constructed_jobs_per_run": 201,
+      "constructed_runs": 20,
+      "decoded_bytes": 1561398,
+      "exit": 0,
+      "github": 85,
+      "local_seconds": 0.4913,
+      "report_equivalent_except_time_and_id": true,
+      "report_sha256": "49469f67a14500957302eabfb84a979da37c6a0fd74e2898ce646536b5a40f5e",
+      "requests": 87,
+      "retained_job_lists": 20,
+      "retained_jobs": 4020,
+      "saved_bytes": 3613008
+    },
+    "high-full": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "supported_not_correlated",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "evaluated"
+      },
+      "categories": {
+        "job_rows": {
+          "decoded_bytes": 731240,
+          "requests": 60
+        },
+        "pr": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "release": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        },
+        "run_detail": {
+          "decoded_bytes": 297030,
+          "requests": 20
+        },
+        "run_list": {
+          "decoded_bytes": 297108,
+          "requests": 1
+        },
+        "workflow_definition": {
+          "decoded_bytes": 46420,
+          "requests": 20
+        }
+      },
+      "constructed_jobs_per_run": 201,
+      "constructed_runs": 20,
+      "decoded_bytes": 1605497,
+      "exit": 0,
+      "github": 104,
+      "local_seconds": 0.513,
+      "report_sha256": "79fc1304ec95f441c12c5cb91f8e58cb43e134433bc2726278e388628686eef5",
+      "requests": 106,
+      "retained_job_lists": 20,
+      "retained_jobs": 4020,
+      "saved_bytes": 3613008
+    },
+    "many-attempts": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "supported_not_correlated",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "evaluated"
+      },
+      "categories": {
+        "job_rows": {
+          "decoded_bytes": 24376,
+          "requests": 22
+        },
+        "pr": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "release": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        },
+        "run_detail": {
+          "decoded_bytes": 326734,
+          "requests": 22
+        },
+        "run_list": {
+          "decoded_bytes": 326816,
+          "requests": 1
+        },
+        "workflow_definition": {
+          "decoded_bytes": 51062,
+          "requests": 22
+        }
+      },
+      "constructed_jobs_per_run": 6,
+      "constructed_runs": 22,
+      "decoded_bytes": 962687,
+      "exit": 0,
+      "github": 70,
+      "local_seconds": 0.2035,
+      "report_sha256": "35e911d6729009981cd7f94c9aea6bd4b4ac5f3744674abad56406ad1cb9a120",
+      "requests": 72,
+      "retained_job_lists": 22,
+      "retained_jobs": 132,
+      "saved_bytes": 763341
+    },
+    "many-cap-50": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "acquisition_failed",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "not evaluated"
+      },
+      "categories": {
+        "job_rows": {
+          "decoded_bytes": 24376,
+          "requests": 22
+        },
+        "pr": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "release": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        },
+        "run_detail": {
+          "decoded_bytes": 178214,
+          "requests": 12
+        },
+        "run_list": {
+          "decoded_bytes": 326816,
+          "requests": 1
+        },
+        "workflow_definition": {
+          "decoded_bytes": 27852,
+          "requests": 12
+        }
+      },
+      "constructed_jobs_per_run": 6,
+      "constructed_runs": 22,
+      "decoded_bytes": 790957,
+      "exit": 3,
+      "github": 50,
+      "local_seconds": 0.0522,
+      "report_sha256": "8a84121a389cb615de48a55d032a55ff0fe1ed56d110b57f6fde50441b153182",
+      "requests": 52,
+      "retained_job_lists": 22,
+      "retained_jobs": 132,
+      "saved_bytes": 318071
+    },
+    "many-reuse": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "supported_not_correlated",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "evaluated"
+      },
+      "categories": {
+        "job_rows": {
+          "decoded_bytes": 24376,
+          "requests": 22
+        },
+        "pr": {
+          "decoded_bytes": 53721,
+          "requests": 3
+        },
+        "release": {
+          "decoded_bytes": 179978,
+          "requests": 2
+        },
+        "run_detail": {
+          "decoded_bytes": 326734,
+          "requests": 22
+        },
+        "run_list": {
+          "decoded_bytes": 326816,
+          "requests": 1
+        },
+        "workflow_definition": {
+          "decoded_bytes": 2321,
+          "requests": 1
+        }
+      },
+      "constructed_jobs_per_run": 6,
+      "constructed_runs": 22,
+      "decoded_bytes": 913946,
+      "exit": 0,
+      "github": 49,
+      "local_seconds": 0.196,
+      "report_equivalent_except_time_and_id": true,
+      "report_sha256": "e963f7a48298a06771d9d8ccf01d1cd3a38a1c47a19497a5f961ef441323f752",
+      "requests": 51,
+      "retained_job_lists": 22,
+      "retained_jobs": 132,
+      "saved_bytes": 763341
+    }
+  },
+  "live": {
+    "freqtrade": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "unresolved",
+        "ci-workflow-1": "unresolved",
+        "ci-workflow-2": "unresolved",
+        "ci-workflow-3": "unresolved",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "no_admitted_candidate",
+        "upstream-repository": "unsupported_source"
+      },
+      "cli_exit": 0,
+      "decoded_bytes": 274936,
+      "identity": {
+        "base_sha": "a280520f2973df9a395a9d27cbffc911d8c19309",
+        "head_sha": "167081bc340a0f5b844acdf819947f1b79c8e61a",
+        "old_version": "2.7.0",
+        "package": "urllib3",
+        "proposed_version": "2.8.0",
+        "pull_number": "13614",
+        "repository": "freqtrade/freqtrade"
+      },
+      "monotonic_seconds": 12.38960974300062,
+      "non_200_responses": [],
+      "offline_report_equivalent_after_ignoring_generated_ids_and_observation_times": true,
+      "report_sha256": "40c6b79c8e9db07b9bedb3791b39dabcdb119ffcf6967c42c6a52214b50b90f1",
+      "requests": 15,
+      "source_index_sha256": "14cc6fb330364064fe9c652765be0ca50e82deefc8778afb8bc243b2003ced05",
+      "wall_interval_seconds": 15.33632206916809
+    },
+    "home-assistant": {
+      "action": "abstain",
+      "assessments": {
+        "ci": "acquisition_failed",
+        "dependency": "supported",
+        "old-package": "available",
+        "package": "available",
+        "runtime": "not evaluated",
+        "upstream-repository": "not evaluated"
+      },
+      "cli_exit": 3,
+      "decoded_bytes": 113309,
+      "identity": {
+        "base_sha": "8ddc465d0f65436e663671ff9d09ea86af8315cc",
+        "head_sha": "133a70043e153f5a2790e32380d2d0bba586cd72",
+        "old_version": "2.3.0",
+        "package": "geopy",
+        "proposed_version": "2.5.0",
+        "pull_number": "187393",
+        "repository": "home-assistant/core"
+      },
+      "monotonic_seconds": 12.74257950199899,
+      "non_200_responses": [
+        [
+          5,
+          502
+        ]
+      ],
+      "offline_report_equivalent_after_ignoring_generated_ids_and_observation_times": true,
+      "report_sha256": "665f0b7fc2e69c018bf3c925675e97fd2052766c7799bae2be27e548489c6970",
+      "requests": 7,
+      "source_index_sha256": "90703c3be46c01c8059c9246aae28b5709e80e90798553fc66e1878a45b99de4",
+      "wall_interval_seconds": 12.742579460144043
+    }
+  },
+  "product_commit": "3e47db193239b4ae7ce2096c5d671a74e96149d8",
+  "source_receipt_sha256": {
+    "exact-screen.json": "ee2ad55cb5ff33b77b8e2649f953c3573312005243e2cb5a4a2ed0ff3b2b7e08",
+    "fanout-results.json": "f8e9d3fb707dc309ea033619c284dc3229df92a0fac3343432af6576d6cf9a10",
+    "live-results.json": "34512c6364bbaffa5b7fcf8157868ac7bfea83cd644435f44c34d4c26e40ec5b"
+  },
+  "workflow_preflight": [
+    {
+      "base": "d6c736fc1797b453b88e6370a556d6a7cafa0220",
+      "distinct_workflow_paths": 3,
+      "file_count": 2,
+      "head": "dcadba2d5b9052a015a10e08b99f04f750be873f",
+      "pull_number": 13613,
+      "repository": "freqtrade/freqtrade",
+      "run_count": 3
+    },
+    {
+      "base": "a280520f2973df9a395a9d27cbffc911d8c19309",
+      "distinct_workflow_paths": 3,
+      "file_count": 5,
+      "head": "bff1e31a1dcdba70ccf5989190e375b0ee816e81",
+      "pull_number": 13611,
+      "repository": "freqtrade/freqtrade",
+      "run_count": 3
+    },
+    {
+      "base": "a280520f2973df9a395a9d27cbffc911d8c19309",
+      "distinct_workflow_paths": 3,
+      "file_count": 1,
+      "head": "167081bc340a0f5b844acdf819947f1b79c8e61a",
+      "pull_number": 13614,
+      "repository": "freqtrade/freqtrade",
+      "run_count": 3
+    },
+    {
+      "base": "735ee04c27cc168fb1b685e27ec30f089dc79f20",
+      "distinct_workflow_paths": 4,
+      "file_count": 12,
+      "head": "15c0886fd4d12e3bc1d7d4d7f436aee8a776f7a0",
+      "pull_number": 188252,
+      "repository": "home-assistant/core",
+      "run_count": 4
+    },
+    {
+      "base": "8ddc465d0f65436e663671ff9d09ea86af8315cc",
+      "distinct_workflow_paths": 3,
+      "file_count": 2,
+      "head": "133a70043e153f5a2790e32380d2d0bba586cd72",
+      "pull_number": 187393,
+      "repository": "home-assistant/core",
+      "run_count": 3
+    },
+    {
+      "base": "53c884dac22728d22ccf710b8977f179c1417d63",
+      "distinct_workflow_paths": 2,
+      "file_count": 1,
+      "head": "fe92342f4ff0f0369595e5cbf8f8bcbb4e2edccd",
+      "pull_number": 1337,
+      "repository": "PrefectHQ/marvin",
+      "run_count": 2
+    },
+    {
+      "base": "fe3873c57b177828518bef1dd6f52f35e6c89165",
+      "distinct_workflow_paths": 2,
+      "file_count": 1,
+      "head": "a5948f1c40eafa228792cc8dec0a4846d2ce0a3a",
+      "pull_number": 103,
+      "repository": "PrefectHQ/prefect-cloud",
+      "run_count": 2
+    }
+  ]
+}
