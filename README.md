@@ -87,7 +87,7 @@ timeout --kill-after=5s 120s upgradepilot FalkorDB/migrate-neo4j-falkordb 29 \
   upgradepilot --open-report "$run_dir/report.json"
 ```
 
-The report showed pandas 2.2.3 → 3.1.1, failed Python setup and skipped installation in the captured job, plus the independent metadata exclusion of Python 3.9. The recorded action was `abstain`. Use the IDs in your report’s evidence references. In the verified run these commands recovered the job and both exact release inventories. [Qualification and limits](working-memory/2026-11-30_engineering-pilot-handoff.md#ordinary-revision-guard-delivery)
+The verified report showed pandas 2.2.3 → 3.1.1, failed Python setup and skipped installation in the captured job, plus the independent metadata exclusion of Python 3.9. The recorded action was `abstain`. Use the IDs marked `selected facts` in your report’s source inventory. In the verified run the commands below recovered the job and both exact release inventories. If a release lookup fails, the opening identifies the failed lookup and its evidence may contain only the error. You can still inspect the saved job facts if they were retained. [Qualification and limits](working-memory/2026-12-04_engineering-pilot-closeout.md#clean-checkout-demos)
 
 ```bash
 upgradepilot --open-report "$run_dir/report.json" --show-facts source-4
