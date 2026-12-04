@@ -123,7 +123,7 @@ def render_investigation_report(
         (
             f"Report: {report.report_id}",
             f"Generated at: {report.generated_at}",
-            f"Recorded generator version: {report.generator_version}; renderer version: 18",
+            f"Recorded generator version: {report.generator_version}; renderer version: 19",
             f"Product version: {report.product_version or 'not recorded'}",
         )
     )
@@ -197,6 +197,12 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     sections.extend(reported_steps)
     ci_gap = _ci_dependency_gap_overview(report, ci) if not reported_steps else []
     sections.extend(ci_gap)
+    selected = assessments.get("selected-workflow-declaration")
+    if selected is not None and selected.owner == "ci.selected_workflow":
+        sections.extend(("", "Declared in workflow" if selected.state == "declared" else "Selected workflow declaration: unresolved"))
+        for fact in selected.facts:
+            sections.extend(_labeled_display_lines(fact.label, fact.value))
+        sections.extend((selected.reason, *selected.limitations, _evidence_refs(selected)))
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)
     artifact = assessments.get("artifact-candidate")
@@ -226,7 +232,7 @@ def _first_view_lines(report: InvestigationReport) -> list[str]:
     if not sections:
         return []
     action_line = f"Recorded maintainer action: {report.action.state}"
-    if (python_compatibility or reported_steps or ci_gap) and action_line not in sections:
+    if (python_compatibility or reported_steps or ci_gap or selected is not None) and action_line not in sections:
         sections.append(action_line)
     return [
         "", "Review at a glance",

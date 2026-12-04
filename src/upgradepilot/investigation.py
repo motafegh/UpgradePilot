@@ -20,6 +20,8 @@ from .ci.dependency_exercise import (
     DependencyCICoverageResult,
     WorkflowDependencyCoverageInput,
 )
+from .ci.selected_workflow import SelectedWorkflowObservation, inspect_selected_workflow
+from .github.workflow_definition import SelectedWorkflowJob
 from .ci.dependency_state import (
     RuntimeDependencyStateResult,
 )
@@ -186,6 +188,7 @@ class PublicPullRequestInvestigation:
     proposed_file_python: FilePythonDeclarations | None = None
     old_file_python: FilePythonDeclarations | None = None
     ci_acquisition_error: CIAcquisitionError | None = None
+    selected_workflow: SelectedWorkflowObservation | None = None
 
 
 def investigate_public_pull_request(
@@ -206,6 +209,7 @@ def investigate_public_pull_request(
     support_drop_evaluator: SupportDropEvaluator | None = None,
     native_capture: NativeInvestigationCapture | None = None,
     workspace_host: InvestigationWorkspaceHost | None = None,
+    selected_workflow_job: SelectedWorkflowJob | None = None,
 ) -> PublicPullRequestInvestigation:
     """Run the current evidence graph without presentation or exit-policy logic.
 
@@ -319,6 +323,7 @@ def investigate_public_pull_request(
     ) = None
     python_support_drop_impact_result: PythonSupportDropImpactAssessment | None = None
 
+    selected_workflow = None
     if isinstance(dependency_result, DependencyVersionChange):
         try:
             prepared_ci = prepare_ci_evidence(
@@ -335,6 +340,20 @@ def investigate_public_pull_request(
             native_capture.capture_ci(
                 prepared_ci.inputs, ci_coverage_result, runtime_dependency_state_result
             )
+
+        if selected_workflow_job is not None:
+            # Do not replace or augment observed CI with an independently selected source.
+            if ci_coverage_result is not None and ci_coverage_result.reason == "no_exact_head_workflows":
+                selected_workflow = inspect_selected_workflow(
+                    selected_workflow_job, pull_request, dependency_result,
+                    source_contexts, repository_client,
+                )
+            else:
+                selected_workflow = SelectedWorkflowObservation(
+                    selected_workflow_job, pull_request.repository, pull_request.head_sha,
+                    "exact_head_ci_present" if ci_coverage_result is not None
+                    else "ci_inventory_unresolved",
+                )
 
         package_result = package_client.get_release(
             dependency_result.package,
@@ -603,6 +622,11 @@ def investigate_public_pull_request(
         "Normal procedural completion; investigation adequacy is not established."
         if ci_acquisition_error is None else ci_acquisition_error.detail,
     )
+    if selected_workflow_job is not None and selected_workflow is None:
+        selected_workflow = SelectedWorkflowObservation(
+            selected_workflow_job, pull_request.repository, pull_request.head_sha,
+            "dependency_change_unsupported",
+        )
     return PublicPullRequestInvestigation(
         workspace_revision=workspace_host.current,
         pull_request=pull_request,
@@ -612,6 +636,7 @@ def investigate_public_pull_request(
         workflow_evidence=workflow_evidence,
         ci_coverage_result=ci_coverage_result,
         ci_acquisition_error=ci_acquisition_error,
+        selected_workflow=selected_workflow,
         ci_workflow_inputs=coverage_inputs,
         runtime_dependency_state_result=runtime_dependency_state_result,
         package_result=package_result,

@@ -8,14 +8,32 @@ can consume without inheriting parser-library types or each other's domain seman
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from .repository import RepositoryTextFile
+from ..repository_path import repository_relative_parts
 
 _MAX_NODE_VISITS = 50_000
 _MAX_NODE_DEPTH = 100
+
+
+@dataclass(frozen=True)
+class SelectedWorkflowJob:
+    """Explicit immutable-workflow path and static job key, not a run selector."""
+
+    workflow_path: str
+    job: str
+
+    def __post_init__(self):
+        if (len(self.workflow_path) > 256 or repository_relative_parts(self.workflow_path) is None
+                or not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", self.workflow_path)
+                or not self.workflow_path.isprintable()):
+            raise ValueError("Select one .yml or .yaml file under .github/workflows.")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,99}", self.job):
+            raise ValueError("Select one static workflow job ID.")
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,7 +19,7 @@ from ..github.api import GitHubAcquisitionError, GitHubResponseError
 from ..github.repository import GitHubRepositoryClient, RepositoryTextFile
 from ..pypi.release import PublishedFileRequiresPython
 from ..pypi.simple_index import PyPISimpleIndexClient, SimpleIndexBasis, SimpleIndexProblem
-from ..repository_path import repository_relative_parts
+from ..github.workflow_definition import SelectedWorkflowJob
 from ..target.artifact_environment import (
     TargetArtifactEnvironmentEvidence, interpret_target_artifact_environment,
 )
@@ -32,18 +32,8 @@ RANKED_SAMPLE_BASIS = "stable_index_sample_for_declared_python_line"
 
 
 @dataclass(frozen=True)
-class SelectedSamplePythonJob:
-    workflow_path: str
-    job: str
+class SelectedSamplePythonJob(SelectedWorkflowJob):
     rank_adapters: bool = False
-
-    def __post_init__(self):
-        if (len(self.workflow_path) > 256 or repository_relative_parts(self.workflow_path) is None
-                or not re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", self.workflow_path)
-                or not self.workflow_path.isprintable()):
-            raise ValueError("Select one .yml or .yaml file under .github/workflows.")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,99}", self.job):
-            raise ValueError("Select one static workflow job ID.")
 
 
 @dataclass(frozen=True)

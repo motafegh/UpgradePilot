@@ -323,6 +323,7 @@ def project_investigation_report(
         workflow_inputs=result.ci_workflow_inputs,
         acquisition_error=result.ci_acquisition_error,
     )
+    _project_selected_workflow(p)
     _project_packages(p)
     _project_upstream(p)
     _project_artifact(p)
@@ -342,7 +343,7 @@ def project_investigation_report(
     return InvestigationReport(
         str(uuid4()),
         produced.astimezone(UTC).isoformat(),
-        "7",
+        "8",
         product_version,
         auth_mode,
         (
@@ -361,6 +362,57 @@ def project_investigation_report(
             "This record cannot replay analysis, resume an agent, or establish compatibility.",
             "A file digest detects corruption, not authenticity or evidence truth.",
         ),
+    )
+
+
+def _project_selected_workflow(p: _ReportProjection) -> None:
+    observation = p.result.selected_workflow
+    if observation is None:
+        return
+    selection = observation.selection
+    identity = (
+        _fact("repository", "Repository", observation.repository),
+        _fact("workflow_revision", "Exact head", observation.revision),
+        _fact("workflow_path", "Workflow path", selection.workflow_path),
+        _fact("static_job", "Static job ID", selection.job),
+    )
+    locator = _repository_file_locator(observation.repository, observation.revision, selection.workflow_path)
+    source = observation.workflow
+    ref = p.source(
+        "workflow_source", locator=locator, identity=identity + (
+            (_fact("sha256", "Workflow text SHA-256", sha256(source.content.encode("utf-8")).hexdigest()),)
+            if source is not None else ()
+        ), method="explicit exact-head workflow selection",
+        content=source.content if source is not None else None,
+        retrieved_at=observation.retrieved_at,
+        limitation="Selected static workflow only; no observed run or executed command is implied.",
+    )
+    declaration = observation.declaration
+    limits = (
+        "Actual executed command, environment, consumption, installed state and failure cause are not established by this declaration.",
+        "The configured directory and literal command are static syntax; conditions, checkout, shell state and effective installer options are not evaluated here.",
+    )
+    facts = identity
+    if declaration is not None:
+        facts += (
+            _fact("dependency_path", "Declared dependency source", declaration.source_path),
+            _fact("step_index", "Static step source index (zero-based)", declaration.step_index),
+            _fact("run_line", "YAML run declaration starts at line", declaration.run_line),
+            _fact("command_order", "Command source order (zero-based)", declaration.command_order),
+            _fact("command_rows", "Command rows in run text (zero-based)",
+                  f"{declaration.command_start_row}-{declaration.command_end_row}"),
+            _fact("declared_command", "Declared command", declaration.command),
+            _fact("working_directory", "Static configured working directory", declaration.working_directory),
+        )
+    p.assess(
+        "selected-workflow-declaration", "Selected workflow install declaration",
+        "ci.selected_workflow", "declared" if declaration is not None else "unresolved",
+        "Declared in workflow" if declaration is not None else "No admitted install declaration for the explicit selection.",
+        reason=observation.reason,
+        status="available" if declaration is not None else "problem",
+        strength="recorded_fact" if declaration is not None else "unresolved",
+        proposition="One selected exact-head source declaration, not runtime evidence.",
+        facts=facts, source_ids=(ref,), limitations=limits,
     )
 
 

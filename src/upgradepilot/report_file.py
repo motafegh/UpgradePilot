@@ -17,6 +17,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, get_args
+from urllib.parse import quote
 
 # State vocabularies remain owned by domain modules. Decoding admits these values without
 # constructing any domain evidence objects or recomputing their meaning.
@@ -24,6 +25,7 @@ from .ci.dependency_exercise import DependencyCICoverageState
 from .ci.dependency_state import RequirementStateProblemState
 from .github.changelog import ChangelogPathDiscoveryProblemState
 from .github.tag import GitHubTagCommitProblemState
+from .github.workflow_definition import SelectedWorkflowJob
 from .impact.applicability import CandidateApplicabilityState
 from .pypi.release import PackageReleaseIndexProblemState, PackageReleaseProblemState
 from .report import (
@@ -613,6 +615,9 @@ def _validate_references(report: InvestigationReport) -> None:
         raise ReportValidationError(
             "Supported dependency transition is missing exact identity/version fields."
         )
+    selected = assessments.get("selected-workflow-declaration")
+    if selected is not None:
+        _validate_selected_workflow(report, selected, assessments["ci"])
     for unknown in report.unknowns:
         if unknown.assessment_id not in assessments or not set(
             unknown.source_ids
@@ -622,12 +627,55 @@ def _validate_references(report: InvestigationReport) -> None:
             )
 
 
+def _validate_selected_workflow(
+    report: InvestigationReport, assessment: ReportAssessment, ci: ReportAssessment,
+) -> None:
+    """Check persisted source coherence without reinterpreting workflow text offline."""
+    facts = {fact.name: fact.value for fact in assessment.facts}
+    pr = {fact.name: fact.value for fact in report.identity}
+    identity_names = ("repository", "workflow_revision", "workflow_path", "static_job")
+    if not all(facts.get(name) for name in identity_names):
+        raise ReportValidationError("Selected workflow identity is incomplete.")
+    if (facts["repository"], facts["workflow_revision"]) != (pr.get("repository"), pr.get("head_sha")):
+        raise ReportValidationError("Selected workflow identity disagrees with PR head.")
+    SelectedWorkflowJob(facts["workflow_path"], facts["static_job"])
+    sources = tuple(
+        s for s in report.sources
+        if s.source_id in assessment.source_ids and s.kind == "workflow_source"
+    )
+    if len(sources) != 1:
+        raise ReportValidationError("Selected workflow needs one exact workflow source.")
+    source, = sources
+    source_facts = {fact.name: fact.value for fact in source.identity}
+    locator = (
+        f"https://github.com/{facts['repository']}/blob/{facts['workflow_revision']}/"
+        + quote(facts["workflow_path"], safe="/")
+    )
+    if source.locator != locator or any(source_facts.get(name) != facts[name] for name in identity_names):
+        raise ReportValidationError("Selected workflow source identity disagrees with selection.")
+    if source.content is not None:
+        if hashlib.sha256(source.content.encode("utf-8")).hexdigest() != source_facts.get("sha256"):
+            raise ReportValidationError("Selected workflow retained text digest mismatch.")
+    if assessment.state == "declared":
+        required = ("dependency_path", "step_index", "run_line", "command_order",
+                    "command_rows", "declared_command", "working_directory")
+        if (ci.reason != "no_exact_head_workflows" or source.retention != "retained_text"
+                or source.retrieved_at is None or not all(facts.get(name) for name in required)):
+            raise ReportValidationError("Selected workflow declaration has missing static proof or conflicts with CI scope.")
+    elif "declared_command" in facts:
+        raise ReportValidationError("Unresolved selected workflow cannot retain a declared command.")
+
+
 def _validate_assessment_state(assessment_id: Any, state: Any, status: str) -> None:
     """Reject unsupported owner states and false not-evaluated combinations in version 1."""
     assessment_id, state = _text(assessment_id), _text(state)
     if assessment_id == "ci" and state == "acquisition_failed":
         if status != "problem":
             raise ReportValidationError("CI acquisition failure requires problem status.")
+        return
+    if assessment_id == "selected-workflow-declaration":
+        if (state, status) not in {("declared", "available"), ("unresolved", "problem")}:
+            raise ReportValidationError("Selected workflow declaration state/status combination is invalid.")
         return
     empty_states = {"not evaluated", "not activated", "not established"}
     if (status == "not_evaluated") != (state in empty_states):

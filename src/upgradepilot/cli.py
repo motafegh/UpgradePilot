@@ -17,6 +17,7 @@ from .caller_signature.acquisition import AcquisitionPolicy, AcquisitionSession
 from .caller_signature.sample_python import SelectedSamplePythonJob
 from .ci.job_log_diagnostic import SelectedCIJob
 from .github.actions import GitHubActionsClient
+from .github.workflow_definition import SelectedWorkflowJob
 from .caller_signature_delivery import (
     investigate_and_deliver_caller_signature, open_caller_signature_checkpoint,
     retained_report_presence,
@@ -103,6 +104,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Check adapter samples against one explicitly selected workflow at the PR head.")
     parser.add_argument("--sample-python-job", metavar="JOB_ID",
                         help="Select the static job ID in --sample-python-workflow.")
+    parser.add_argument("--select-workflow", metavar="PATH",
+                        help="Select one exact-head workflow for static install declaration evidence when no exact-head runs are available.")
+    parser.add_argument("--select-workflow-job", metavar="JOB_ID",
+                        help="Select the static job ID in --select-workflow.")
     parser.add_argument("--rank-adapter-samples", action="store_true",
                         help="Select adapter samples using the declared Python line of the selected job.")
     parser.add_argument("--follow-adapter-calls", action="store_true",
@@ -118,6 +123,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    selected_workflow_job = None
+    selection = (args.select_workflow, args.select_workflow_job)
+    if any(value is not None for value in selection):
+        if (not all(selection) or args.evidence_profile is not None
+                or args.open_report is not None or args.open_workspace is not None):
+            parser.error("--select-workflow and --select-workflow-job require a live ordinary investigation.")
+        try:
+            selected_workflow_job = SelectedWorkflowJob(*selection)
+        except ValueError as error:
+            parser.error(str(error))
     combined = args.evidence_profile == "caller-signature-ci"
     python_job = None
     python_selection = (args.sample_python_workflow, args.sample_python_job)
@@ -223,6 +238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             token=token,
             expected_base=args.expected_base,
             expected_head=args.expected_head,
+            **({"selected_workflow_job": selected_workflow_job} if selected_workflow_job is not None else {}),
         )
     except UpgradePilotInputError as exc:
         print(f"Input rejected: {exc}")

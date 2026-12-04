@@ -108,6 +108,38 @@ test "$stop_code" -eq 3 && test ! -e "$run_dir/stopped.json" &&
     "$cli" --open-report "$run_dir/report.json"
 ```
 
+### Inspect one declared install when exact-head CI is unavailable
+
+The ordinary report can optionally inspect **one explicitly selected workflow and static job**
+at the verified PR head. No filename or job is inferred. The first release of this check
+admits one unambiguous literal pip requirements-file install tied to the changed requirements
+source, with no job strategy and only the bounded literal argument shape. Unknown options,
+dynamic values, multiple install declarations, unsupported layouts and unavailable source
+produce an explicit unresolved selection instead. The workflow source is retained up to 128
+KiB; use its source ID with `--open-report PATH --show-source SOURCE_ID`.
+
+For example, the independent image-bootstrap case has an exact-head declaration but no
+available exact-head CI run:
+
+```bash
+run_dir=$(mktemp -d)
+upgradepilot hartwork/image-bootstrap 342 \
+  --expected-base 61f325aafa4c243370ee2b397f0c0843c8ab63ff \
+  --expected-head 21a4261027cfdf785088662691266c5965910967 \
+  --select-workflow .github/workflows/run-test-suite.yml \
+  --select-workflow-job install_and_run \
+  --github-auth anonymous --save-report "$run_dir/report.json"
+upgradepilot --open-report "$run_dir/report.json"
+```
+
+Look for **Declared in workflow**, the exact head/path, static job and run-step/command
+location. The command and configured directory are source declarations, not evidence that
+the command ran, that it consumed the file in practice, that a particular environment
+existed, or that installation succeeded or failed. The existing CI/runtime and maintainer
+action results are not strengthened. This opt-in performs no selected source lookup when
+ordinary exact-head CI runs exist or its run inventory is unresolved. The caller/signature
+profile's independent sampled-Python selection is unchanged.
+
 ### Configure the conditional semantic provider
 
 A real investigation reads public GitHub/PyPI/upstream evidence. When sufficient upstream evidence activates Python-support semantic extraction, it calls the local provider configured in [the extractor](src/upgradepilot/upstream/support_drop_extractor.py):
