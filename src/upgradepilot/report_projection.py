@@ -74,6 +74,7 @@ from .report import (
     ReportFinding,
     ReportSource,
     ReportUnknown,
+    _setup_failure_gap_overview,
 )
 from .report_file import ReportValidationError, serialized_source_fact_bytes
 from .target.artifact_environment import TargetArtifactEnvironmentEvidence
@@ -341,7 +342,7 @@ def project_investigation_report(
         product_version = version("upgradepilot")
     except PackageNotFoundError:
         product_version = None
-    return InvestigationReport(
+    report = InvestigationReport(
         str(uuid4()),
         produced.astimezone(UTC).isoformat(),
         "9" if any(item.python_compatibility is not None for item in result.target_artifact_environment_results)
@@ -365,6 +366,10 @@ def project_investigation_report(
             "A file digest detects corruption, not authenticity or evidence truth.",
         ),
     )
+
+    # Mark only new records that can support this source-bound view. Historical
+    # generators keep their previous rendering; no evidence is re-acquired.
+    return replace(report, generator_version="10") if _setup_failure_gap_overview(report) else report
 
 
 def _project_selected_workflow(p: _ReportEvidence, observation: SelectedWorkflowObservation | None) -> None:

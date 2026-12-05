@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass
+from urllib.parse import quote
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +118,8 @@ def render_investigation_report(
     # Other profiles retain their existing presentation and version.
     selected_view = _selected_install_gap_lines(report.assessments, report.sources)
     family_view = _distribution_family_python_overview(report.assessments)
-    renderer_version = "21" if family_view else "20" if selected_view else "19"
+    setup_gap = _setup_failure_gap_overview(report) if report.generator_version == "10" else []
+    renderer_version = "22" if setup_gap else "21" if family_view else "20" if selected_view else "19"
     lines = ["UpgradePilot public pull-request evidence"]
     lines.append(
         "Mode: saved report; no live refresh"
@@ -133,7 +135,7 @@ def render_investigation_report(
         )
     )
     lines.extend(f"{fact.label}: {fact.value}" for fact in report.identity)
-    overview = _first_view_lines(report, selected_gap=selected_view, family_view=family_view)
+    overview = _first_view_lines(report, selected_gap=selected_view, family_view=family_view, setup_gap=setup_gap)
     # An unsupported dependency transition has no normal overview, but the
     # explicitly selected refusal still deserves its own evidence-gap view.
     lines.extend(overview or selected_view)
@@ -178,6 +180,7 @@ def _pr_description_cue(report: InvestigationReport, *, saved: bool) -> tuple[st
 
 def _first_view_lines(
     report: InvestigationReport, *, selected_gap: list[str], family_view: list[str],
+    setup_gap: list[str],
 ) -> list[str]:
     """Group recorded assessments for a quick read while leaving full detail below."""
     assessments = {item.assessment_id: item for item in report.assessments}
@@ -217,6 +220,7 @@ def _first_view_lines(
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)
     sections.extend(family_view)
+    sections.extend(setup_gap)
     artifact = assessments.get("artifact-candidate")
     if artifact is not None and (artifact.status, artifact.state) == ("available", "established"):
         sections.extend(_artifact_overview(artifact, assessments, report.unknowns))
@@ -431,6 +435,95 @@ def _ci_reported_step_overview(report: InvestigationReport, ci: ReportAssessment
         f"Step {skipped_number} {skipped!r}: skipped",
         "Scope: reported step outcomes for this job. Failure cause and dependency command execution require separate evidence.",
         f"Inspect the captured attempt with --open-report PATH --show-facts {source.source_id}.",
+    ]
+
+
+def _setup_failure_gap_overview(report: InvestigationReport) -> list[str]:
+    """Contrast an exact reported setup/skip pair with independent static exclusion.
+
+    The missing log is a locator, not an observed source or an admitted check.
+    Matching display/job names select context only: no runtime-origin correlation
+    is inferred, and a currently available log is not assumed.
+    """
+    assessments = {a.assessment_id: a for a in report.assessments}
+    dependency, ci = assessments.get("dependency"), assessments.get("ci")
+    if (dependency is None or (dependency.owner, dependency.status, dependency.state)
+            != ("dependency.change", "available", "supported")
+            or ci is None or (ci.owner, ci.status, ci.state)
+            != ("ci.dependency_exercise", "available", "no_successful_ci")
+            or "ci-job-log" in assessments or report.action.state != "abstain"
+            or not _ci_reported_step_overview(report, ci)):
+        return []
+    source, = (s for s in report.sources if s.kind == "workflow_execution")
+    facts = {f.name: f.value for f in source.identity}
+    identity = {f.name: f.value for f in report.identity}
+    repo, head = identity.get("repository", ""), identity.get("head_sha", "")
+    if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
+            or not re.fullmatch(r"[0-9a-f]{40}", head)):
+        return []
+    run, attempt = facts["run_id"], facts["run_attempt"]
+    expected = f"https://github.com/{repo}/actions/runs/{run}/attempts/{attempt}"
+    if source.locator != expected:
+        return []
+    job_id, = (m[1] for key in facts if (m := re.fullmatch(r"job_([1-9][0-9]*)_name", key)))
+    prefix = f"job_{job_id}_"
+    failed, skipped = facts[prefix + "failed_step_number"], facts[prefix + "skipped_step_number"]
+    if (facts[prefix + "failed_step_name"], facts[prefix + "skipped_step_name"]) != (
+        "Set up Python", "Install dependencies",
+    ) or int(skipped) != int(failed) + 1:
+        return []
+    job = facts[prefix + "name"]
+    candidates = []
+    for item in report.assessments:
+        if (item.owner, item.status, item.state) != (
+            "impact.artifact_python_compatibility", "available", "new_exclusion",
+        ):
+            continue
+        scope = {f.name: f.value for f in item.facts}
+        if (len(scope) != len(item.facts) or scope.get("job") != job
+                or scope.get("proposed_result") != "excludes"
+                or not scope.get("python") or not scope.get("python_declaration_location")):
+            continue
+        path, sep, revision = scope.get("workflow", "").rpartition(" @ ")
+        if not path or not sep or revision != head:
+            continue
+        workflow_locator = f"https://github.com/{repo}/blob/{head}/{quote(path, safe='/')}"
+        matching = [s for s in report.sources if s.source_id in item.source_ids
+                    and s.kind == "workflow_source" and s.locator == workflow_locator
+                    and all({f.name: f.value for f in s.identity}.get(k) == scope.get(k)
+                            for k in ("workflow", "job", "python", "dependency_source",
+                                      "python_declaration_location"))]
+        metadata = [s for s in report.sources if s.kind == "package_metadata"
+                    and s.source_id == scope.get("proposed_family_source")
+                    and s.source_id in item.source_ids]
+        # The static coverage and the declared Python comparison must refer to
+        # the same workflow locator, not merely a similarly named job.
+        coverage = [a for a in report.assessments if a.owner == "ci.dependency_exercise"
+                    and a.assessment_id.startswith("ci-workflow-")
+                    and source.source_id in a.source_ids
+                    and any(s.source_id in a.source_ids and s.kind == "workflow_source"
+                            and s.locator == workflow_locator for s in report.sources)]
+        if len(matching) == len(metadata) == len(coverage) == 1:
+            candidates.append((scope, matching[0], metadata[0]))
+    if len(candidates) != 1:
+        return []
+    scope, workflow, metadata = candidates[0]
+    return [
+        "", "Python setup failure attribution gap",
+        f"Exact head {head}; run {run} attempt {attempt}, job {job_id} {job!r}.",
+        f"Reported step {failed} failed; following step {skipped} was skipped ({source.source_id}).",
+        f"Separately, {scope['workflow']} declares Python {scope['python']} "
+        f"({workflow.source_id}); the proposed release metadata excludes that line ({metadata.source_id}).",
+        "Matching job names select context only; the static declaration is not proof of the executed step or interpreter.",
+        f"Missing observation: diagnostic text scoped to failed step {failed} in this exact job.",
+        f"Historical attempt reference: {expected}",
+        f"Candidate job-log locator (not captured here): https://api.github.com/repos/{repo}/actions/jobs/{job_id}/logs",
+        "Log availability and contents are not established by this report.",
+        "A diagnostic identifying a setup problem would explain that reported failure only; "
+        "a different diagnostic would redirect failure attribution. Missing, ambiguous or unbound text leaves cause unresolved.",
+        "The published Python exclusion remains independent; the skipped step does not prove an install or resolver failure.",
+        "Evidence gap only; no targeted-check permission or change to abstention.",
+        f"Inspect retained attempt facts with --open-report PATH --show-facts {source.source_id}.",
     ]
 
 

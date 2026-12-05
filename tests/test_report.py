@@ -369,6 +369,78 @@ class ReportProjectionTests(unittest.TestCase):
         self.assertFalse(any(f.name == "job_71_failed_step_number" for f in retained.identity))
         self.assertNotIn("GitHub-reported CI steps", render_investigation_report(trimmed, saved=True))
 
+    def test_setup_failure_attribution_gap_is_source_bound_and_not_action_permission(self):
+        # Fabricated owned provider responses; real retained acceptance is separate.
+        def report_for(*, floor=">=3.11", failed_name="Set up Python",
+                       skipped_name="Install dependencies", job_name="test",
+                       head_matches=True, green=False, extra_job=False):
+            h = _Harness()
+            h.package_client = None
+            h.stop_upstream_at_changelog()
+            h.set_workflow(
+                'jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n'
+                '      - uses: actions/checkout@v4\n'
+                '      - uses: actions/setup-python@v5\n        with:\n          python-version: "3.9"\n'
+                '      - run: pip install -r requirements.txt\n'
+            )
+            run = replace(h.workflow_run, conclusion="success" if green else "failure")
+            job = replace(h.actions_client.get_workflow_jobs.return_value[0],
+                          name=job_name, head_sha=h.identity.head_sha if head_matches else "c"*40,
+                          conclusion=run.conclusion, steps=(
+                              WorkflowStep(3, failed_name, "completed", run.conclusion),
+                              WorkflowStep(4, skipped_name, "completed", "success" if green else "skipped"),
+                          ))
+            h.actions_client.get_exact_head_workflow_runs.return_value = (run,)
+            h.actions_client.get_workflow_jobs.return_value = (job, replace(job, job_id=301)) if extra_job else (job,)
+            releases = []
+            for version, constraint in (("1.1", floor), ("1.0", ">=3.9")):
+                payload = _release_payload(name="demo", version=version)
+                payload["urls"][0].update(filename=f"demo-{version}-py3-none-any.whl",
+                                          requires_python=constraint)
+                releases.append(_response(200, payload))
+            session = Mock()
+            session.get.side_effect = releases
+            with patch("upgradepilot.investigation.PyPIReleaseClient",
+                       side_effect=lambda **kw: PyPIReleaseClient(session=session, **kw)):
+                return project_investigation_report(_run(h, _dependency()))
+
+        report = report_for()
+        self.assertEqual(report.generator_version, "10")
+        reopened = decode_report(encode_report(report))
+        self.assertEqual(report, reopened)
+        ordinary = render_investigation_report(report)
+        saved = render_investigation_report(reopened, saved=True)
+        self.assertEqual(ordinary.replace("Mode: new investigation report",
+                                         "Mode: saved report; no live refresh"), saved)
+        self.assertIn("Python setup failure attribution gap", saved)
+        self.assertIn("run 101 attempt 1, job 300 'test'", saved)
+        self.assertIn("/actions/jobs/300/logs", saved)
+        self.assertIn("Log availability and contents are not established", saved)
+        self.assertIn("no targeted-check permission or change to abstention", saved)
+        self.assertIn("Matching job names select context only", saved)
+        self.assertEqual(reopened.action.state, "abstain")
+        self.assertNotIn("Python setup failure attribution gap",
+                         render_investigation_report(replace(report, generator_version="9")))
+        for values in (
+            {"floor": ">=3.9"}, {"floor": "invalid"}, {"floor": None},
+            {"failed_name": "Other failure"}, {"skipped_name": "Other skip"},
+            {"job_name": "another job"}, {"head_matches": False},
+            {"green": True}, {"extra_job": True},
+        ):
+            with self.subTest(values=values):
+                negative = report_for(**values)
+                self.assertNotEqual(negative.generator_version, "10")
+                self.assertEqual(negative.action.state, "abstain")
+                self.assertNotIn("Python setup failure attribution gap",
+                                 render_investigation_report(decode_report(encode_report(negative)), saved=True))
+
+        # A rebound attempt locator must not yield a new evidence gap.
+        changed = replace(report, sources=tuple(
+            replace(source, locator="https://github.com/example/project/actions/runs/999/attempts/1")
+            if source.kind == "workflow_execution" else source for source in report.sources
+        ))
+        self.assertNotIn("Python setup failure attribution gap", render_investigation_report(changed))
+
     def test_step_detail_budget_counts_serialized_bytes_and_preserves_whole_attempts(self):
         investigation = _supported_investigation()
         head = investigation.pull_request.head_sha
