@@ -156,6 +156,93 @@ class CallerSignatureDeliveryTests(unittest.TestCase):
         self.assertIn("report: True", restored)
         self.assertIn(retained.content, self.cold(revision_id, "--show-source", retained.source_id))
 
+    def test_replay_preview_selected_retained_input_and_no_history_or_replay(self):
+        code, output, _ = self.live()
+        self.assertEqual(code, 0, output)
+        revision_id = self.revision_id(output)
+        before = self.cold(revision_id)
+        from upgradepilot.workspace.checkpoint_store import CheckpointStore
+        original = CheckpointStore._read
+        selected_reads = []
+        def selected_only(store, connection, lineage, revision, target, **kwargs):
+            self.assertEqual(revision, revision_id)
+            self.assertIs(kwargs.get("validate_lifecycle"), False)
+            selected_reads.append(revision)
+            return original(store, connection, lineage, revision, target, **kwargs)
+        with patch.object(CheckpointStore, "_read", selected_only), patch.object(
+            CheckpointStore, "_history", side_effect=AssertionError("history forbidden")
+        ), patch("upgradepilot.cli.open_caller_signature_checkpoint", side_effect=AssertionError("report reopen forbidden")), patch(
+            "upgradepilot.investigation.run_source_analysis", side_effect=AssertionError("analysis forbidden")
+        ), patch("upgradepilot.cli.AcquisitionSession", side_effect=AssertionError("provider forbidden")), patch(
+            "socket.socket.connect", side_effect=AssertionError("network forbidden")
+        ):
+            code, preview = self.run_cli(["--open-workspace", str(self.store_path), "--revision", revision_id, "--preview-replay"])
+        self.assertEqual(code, 0, preview)
+        self.assertEqual(selected_reads, [revision_id])
+        self.assertIn("Replay readiness: unestablished", preview)
+        self.assertIn("Typed source-analysis input: retained", preview)
+        self.assertIn("Optional ci_job_log_diagnostic: unavailable", preview)
+        self.assertIn("demo/_core.py", preview)
+        self.assertIn("content SHA-256", preview)
+        self.assertIn("ancestry not checked", preview)
+        self.assertEqual(preview, self.cold(revision_id, "--preview-replay"))
+        self.assertEqual(before, self.cold(revision_id))
+
+    def test_replay_preview_fabricated_missing_and_refused_and_older_native_only(self):
+        import sqlite3
+        from upgradepilot.workspace.checkpoint_revision import CheckpointRevision
+        from upgradepilot.workspace.native_boundary import CapturedNativeBoundary
+        code, output, _ = self.live()
+        self.assertEqual(code, 0, output)
+        original = CheckpointStore.open(self.store_path, read_only=True).inspect_selected_native_inventory(self.revision_id(output))
+        old_path = self.root / "old"
+        old = CheckpointStore.create(old_path, schema_version=1)
+        # Fabricated owned native-only revision, without source acquisition.
+        base = next(r for r in original.boundary.records if r.family == "investigation_inputs")
+        missing = CapturedNativeBoundary(original.boundary.target, (base,))
+        old.publish(CheckpointRevision("fabricated", "missing", None, missing))
+        # Historical native-only format with actual fabricated source basis.
+        old.publish(CheckpointRevision("fabricated", "older", "missing", original.boundary))
+        def preview(revision):
+            return self.run_cli(["--open-workspace", str(old_path), "--revision", revision, "--preview-replay"])
+        code, display = preview("missing")
+        self.assertEqual(code, 0, display)
+        self.assertIn("Required caller_signature_sources: missing", display)
+        self.assertIn("Lifecycle bytes: unavailable", display)
+        self.assertNotIn("Typed source-analysis input: retained", display)
+        code, display = preview("older")
+        self.assertEqual(code, 0, display)
+        self.assertIn("Typed source-analysis input: retained", display)
+        self.assertIn("Lifecycle bytes: unavailable", display)
+        self.assertIn("Replay readiness: unestablished", display)
+        code, display = preview("nonexistent")
+        self.assertEqual(code, 9, display)
+        self.assertIn("Selected material: missing (missing_checkpoint_revision)", display)
+        # Tamper only the fabricated selected revision digest.
+        with sqlite3.connect(old_path / "workspace.sqlite3") as connection:
+            trigger = connection.execute(
+                "SELECT sql FROM sqlite_schema WHERE name='immutable_revisions_update'"
+            ).fetchone()[0]
+            connection.execute("DROP TRIGGER immutable_revisions_update")
+            connection.execute("UPDATE revisions SET digest=? WHERE revision_id=?", ("0" * 64, "older"))
+            connection.execute(trigger)
+        code, display = preview("older")
+        self.assertEqual(code, 9, display)
+        self.assertIn("Selected material: refused (invalid_checkpoint_storage)", display)
+        self.assertNotIn("Typed source-analysis input: retained", display)
+        # Other revision remains readable without looking at the damaged successor.
+        self.assertEqual(preview("missing")[0], 0)
+
+    def test_replay_preview_flags_require_explicit_revision_and_exclude_source_display(self):
+        for args in (
+            ["--preview-replay"],
+            ["--open-workspace", str(self.store_path), "--preview-replay"],
+            ["--open-workspace", str(self.store_path), "--revision", "x", "--preview-replay", "--show-source", "x"],
+        ):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                main(args)
+            self.assertEqual(caught.exception.code, 2)
+
     def test_normal_cli_preserves_move_provenance_and_cold_canonical_source(self):
         code, output, requests = self.live(repository_move=True)
         self.assertEqual(code, 0, output)

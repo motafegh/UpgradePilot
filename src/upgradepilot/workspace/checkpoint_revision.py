@@ -95,6 +95,17 @@ class CheckpointRevision:
 
 
 @dataclass(frozen=True, slots=True)
+class SelectedNativeInventory:
+    """Digest-checked selected material; lifecycle ancestry is NOT validated."""
+
+    lineage_id: str
+    revision_id: str
+    revision_digest: str
+    boundary: CapturedNativeBoundary
+    lifecycle_retained: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PublicationReceipt:
     lineage_id: str
     revision_id: str

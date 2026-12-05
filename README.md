@@ -277,6 +277,24 @@ When multiple recorded target calls share one complete argument-fit result, the 
 
 ### Add one selected historical CI job
 
+For one explicitly selected caller/signature Workspace revision, inspect its
+retained source-analysis inputs **before** considering replay:
+
+```bash
+upgradepilot --open-workspace "$run_dir/workspace" --revision REVISION_ID --preview-replay
+```
+
+This is a read-only inventory, not a replay command or report reopen. It checks
+the selected revision's encoded digest and typed source basis, lists exact
+source ref/path/content digests, module roles and analysis limits, and distinguishes
+missing inputs from refused material. Optional comparison and CI records are
+shown as encoded presence only; lifecycle ancestry is not checked and no other
+revision or provider is contacted. Even when a typed source-analysis input is
+retained, replay readiness is **unestablished**: no supported Workspace
+revision-to-replay contract is defined. Report delivery, ordinary offline reopen,
+historical evaluator identity and replay success are separate questions. The
+preview does not change the saved report or its action.
+
 The explicit `caller-signature-ci` profile combines caller/signature analysis with a bounded log observation from one selected failed GitHub Actions job. It requires `--expected-base`, `--expected-head`, positive `--ci-run-id`, `--ci-run-attempt`, and `--ci-job-id`, and a private `--workspace-store`. Use the exact PR head and attempt when selecting the job. Access to the log depends on GitHub permissions, and a missing log remains an explicit evidence problem.
 
 A retained error excerpt can support an exact-job observation. Loaded-module identity and whether the proposed update caused the failure require separate proof. The [AV-Tracer example](examples/av-tracer/README.md) provides saved source-only and combined reports with exact offline Workspace opening commands.

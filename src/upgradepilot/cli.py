@@ -117,6 +117,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--open-workspace", metavar="PATH",
                         help="Open one exact retained Workspace revision offline.")
     parser.add_argument("--revision", metavar="REVISION_ID", help="Exact revision for --open-workspace.")
+    parser.add_argument("--preview-replay", action="store_true",
+                        help="Inspect retained caller/signature inputs without replaying or opening a report.")
     return parser
 
 
@@ -179,12 +181,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--show-facts requires --open-report")
     if args.revision is not None and args.open_workspace is None:
         parser.error("--revision requires --open-workspace")
+    if args.preview_replay and (args.open_workspace is None or args.show_source is not None or args.show_facts is not None):
+        parser.error("--preview-replay requires --open-workspace and cannot combine with source/fact display")
     if args.open_workspace is not None:
         if not args.revision or any(value is not None for value in (
             args.repository, args.pull_number, args.github_auth, args.save_report,
             args.open_report, args.evidence_profile, args.workspace_store,
         )):
             parser.error("--open-workspace requires --revision and cannot combine with live or report arguments")
+        if args.preview_replay:
+            from .workspace.replay_preview import render_replay_input_preview
+            try:
+                store = CheckpointStore.open(Path(args.open_workspace), read_only=True)
+                code, display = render_replay_input_preview(store, args.revision)
+            except CheckpointStorageError as error:
+                print(f"Replay readiness: unestablished; store refused ({error.reason}).")
+                return 9
+            _safe_print(display)
+            return code
         return _open_workspace(args.open_workspace, args.revision, args.show_source)
     if args.open_report is not None:
         if (

@@ -32,6 +32,7 @@ from .checkpoint_revision import (
     PublicationConflict,
     PublicationReceipt,
     StoredCheckpoint,
+    SelectedNativeInventory,
     UnconfirmedPublication,
 )
 from .lifecycle_boundary import (
@@ -1016,29 +1017,51 @@ class CheckpointStore:
         refused rather than selecting a lineage or following its latest head. The
         selected header and full encoded material receive the ordinary read checks.
         """
-        if type(revision_id) is not str or not revision_id or len(revision_id) > 256:
-            raise _refuse("invalid_revision", "Invalid selected revision identity.")
         with self._connection() as connection:
             connection.execute("BEGIN")
-            matches = connection.execute(
-                "SELECT lineage_id FROM revisions WHERE revision_id=? LIMIT 2",
-                (revision_id,),
-            ).fetchall()
-            if not matches:
-                raise _refuse("missing_checkpoint_revision", "No such selected revision.")
-            if len(matches) != 1:
-                raise _refuse("ambiguous_checkpoint_revision", "Identity occurs in multiple lineages.")
-            lineage_id = matches[0][0]
+            lineage_id, target = self._select_revision(connection, revision_id)
             history = self._history(connection, lineage_id)
-            header = self._bounded_blob(
-                connection,
-                "SELECT length(target) FROM revisions WHERE lineage_id=? AND revision_id=?",
-                (lineage_id, revision_id),
-            )
-            target = read_exact_investigation_target(header)
             revision = self._read(connection, lineage_id, revision_id, target)
             return StoredCheckpoint(
                 revision, history[-1], history[history.index(revision_id) + 1 :]
+            )
+
+    @staticmethod
+    def _select_revision(connection, revision_id: str) -> tuple[str, ExactInvestigationTarget]:
+        if type(revision_id) is not str or not revision_id or len(revision_id) > 256:
+            raise _refuse("invalid_revision", "Invalid selected revision identity.")
+        matches = connection.execute(
+            "SELECT lineage_id FROM revisions WHERE revision_id=? LIMIT 2", (revision_id,)
+        ).fetchall()
+        if not matches:
+            raise _refuse("missing_checkpoint_revision", "No such selected revision.")
+        if len(matches) != 1:
+            raise _refuse("ambiguous_checkpoint_revision", "Identity occurs in multiple lineages.")
+        lineage_id = matches[0][0]
+        header = CheckpointStore._bounded_blob(
+            connection,
+            "SELECT length(target) FROM revisions WHERE lineage_id=? AND revision_id=?",
+            (lineage_id, revision_id),
+        )
+        return lineage_id, read_exact_investigation_target(header)
+
+    def inspect_selected_native_inventory(self, revision_id: str) -> SelectedNativeInventory:
+        """Inspect only the selected material, never a head or lifecycle ancestor.
+
+        Do not expose lifecycle records as usable history: their original bases
+        have deliberately not been read. This is not an ordinary report reopen.
+        """
+        if not self._read_only:
+            raise _refuse("invalid_checkpoint_storage", "Inventory requires read-only store.")
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            lineage_id, target = self._select_revision(connection, revision_id)
+            revision = self._read(
+                connection, lineage_id, revision_id, target, validate_lifecycle=False,
+            )
+            return SelectedNativeInventory(
+                lineage_id, revision_id, revision.digest(), revision.boundary,
+                revision.lifecycle_history is not None,
             )
 
     def inspect_publication(

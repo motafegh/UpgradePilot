@@ -866,6 +866,22 @@ def reconstruct_caller_signature_projection(
     and failed run states retain their original meanings in the projection.
     """
     records = validate_native_boundary(boundary, expected_target=expected_target)
+    inputs, sources = _caller_signature_source_basis(records, expected_target)
+    run = cast(SourceAnalysisRun | None, _decode(records, "caller_signature_comparison", sources=sources))
+    return CallerSignatureNativeProjection(inputs, sources, run)
+
+
+def reconstruct_caller_signature_source_basis(
+    boundary: CapturedNativeBoundary, *, expected_target: ExactInvestigationTarget,
+) -> tuple[NativeInvestigationInputs, CallerSignatureSources | None]:
+    """Decode just the retained source basis, not comparison or report delivery."""
+    records = validate_native_boundary(boundary, expected_target=expected_target)
+    return _caller_signature_source_basis(records, expected_target)
+
+
+def _caller_signature_source_basis(
+    records: dict[str, CapturedNativeRecord], expected_target: ExactInvestigationTarget,
+) -> tuple[NativeInvestigationInputs, CallerSignatureSources | None]:
     inputs = _inputs(records, expected_target)
     sources = cast(CallerSignatureSources | None, _decode(records, "caller_signature_sources"))
     if sources is not None:
@@ -882,8 +898,7 @@ def reconstruct_caller_signature_projection(
                 item.path for item in inputs.dependency_result.source_evidence
             }:
                 raise _invalid("Python scenario dependency path differs from investigation inputs.")
-    run = cast(SourceAnalysisRun | None, _decode(records, "caller_signature_comparison", sources=sources))
-    return CallerSignatureNativeProjection(inputs, sources, run)
+    return inputs, sources
 
 
 def reconstruct_selected_workflow(
