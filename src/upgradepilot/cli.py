@@ -12,6 +12,7 @@ import os
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .caller_signature.acquisition import AcquisitionPolicy, AcquisitionSession
 from .caller_signature.sample_python import SelectedSamplePythonJob
@@ -27,7 +28,7 @@ from .github.identity import UpgradePilotInputError, validate_commit_sha
 from .investigation import investigate_public_pull_request
 from .investigation_inputs import PullRequestRevisionMismatch
 from .report import (
-    ReportFact, ReportSource, ReportSourceUnavailable, render_investigation_report,
+    InvestigationReport, ReportFact, ReportSource, ReportSourceUnavailable, render_investigation_report,
     render_original_source, render_report_facts, render_report_source, render_ci_report,
 )
 from .report_file import (
@@ -41,6 +42,10 @@ from .workspace.native_representation import NativeReconstructionError
 from .workspace.checkpoint_revision import CheckpointRevision, CheckpointStorageError
 from .workspace.checkpoint_store import CheckpointStore
 from .workspace.lifecycle_host import InvestigationWorkspaceHost
+
+
+if TYPE_CHECKING:
+    from .report_ci_handoff import Capture, CapturedAttempt
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--index-reports", action="append", nargs="+", metavar="PATH",
         help="Index 1–16 explicitly selected saved reports for offline comparison selection.",
+    )
+    parser.add_argument(
+        "--review-reports", action="append", nargs=2, metavar=("LEFT", "RIGHT"),
+        help="Walk two selected saved reports through proposal and CI review gates offline.",
     )
     inspection = parser.add_mutually_exclusive_group()
     inspection.add_argument(
@@ -139,6 +148,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.review_reports is not None:
+        if (len(args.review_reports) != 1 or any(value is not None and value is not False
+                for name, value in vars(args).items() if name != "review_reports")):
+            parser.error("--review-reports requires one pair and cannot combine with other modes or arguments")
+        return _review_reports(*args.review_reports[0])
     if args.index_reports is not None:
         if any(value is not None and value is not False
                for name, value in vars(args).items() if name != "index_reports"):
@@ -413,10 +427,7 @@ def _index_reports(paths: Sequence[str]) -> int:
             continue
         _safe_print(f"  Recorded workflow: {attempt.scope[0]} at {target.head_sha}")
         _safe_print(f"  Recorded run {attempt.scope[1]} attempt {attempt.scope[2]}")
-        _safe_print(f"  Workflow reference {attempt.workflow.source_id}: {attempt.workflow.locator}")
-        _safe_print(f"  Attempt facts {attempt.attempt.source_id}: {attempt.attempt.locator}")
-        _safe_print("  Inspect attempt: " + shlex.join(("upgradepilot", "--open-report", path,
-                                                       "--show-facts", attempt.attempt.source_id)))
+        _print_attempt_references(path, attempt)
         try:
             scope = captured_ci_scope(report, attempt)
         except CIHandoffUnavailable as exc:
@@ -460,8 +471,96 @@ def _compare_reports(left: str, right: str) -> int:
     return 0 if comparable else 6
 
 
+def _review_reports(left: str, right: str) -> int:
+    """One staged read-only review; existing typed gates remain authoritative."""
+    from .report_identity import (
+        ReportIdentityUnavailable, captured_proposal, compare_captured_proposals,
+        describe_captured_proposal,
+    )
+    from .report_ci_handoff import (
+        CIHandoffUnavailable, captured_workflow_attempt, compare_ci_captures,
+    )
+
+    print("Saved review summary: two explicitly selected reports; offline.")
+    print("1. Saved inputs and proposal identity")
+    reports, proposals = [], []
+    for label, path in (("Left", left), ("Right", right)):
+        _safe_print(f"{label}: {path!r}")
+        try:
+            report = read_report(path)
+        except ReportValidationError:
+            print("  Saved report rejected or unavailable.")
+            continue
+        reports.append(report)
+        _safe_print(f"  Recorded action: {report.action.state}")
+        _safe_print("  Reopen: " + shlex.join(("upgradepilot", "--open-report", path)))
+        try:
+            proposal = captured_proposal(report)
+        except ReportIdentityUnavailable as exc:
+            _safe_print(f"  Proposal identity not established: {exc}")
+            continue
+        proposals.append(proposal)
+        _safe_print("  Admitted proposal: " + describe_captured_proposal(proposal))
+
+    if len(reports) != 2:
+        print("STOP at saved inputs: both saved reports must be readable.")
+        print("Proposal pair comparison, CI comparability and paired observations not evaluated.")
+        return _review_limits(6)
+    if len(proposals) != 2:
+        print("STOP at proposal identity: identity not established for both reports.")
+        print("CI comparability and paired observations not evaluated.")
+        return _review_limits(6)
+    identity = compare_captured_proposals(*proposals)
+    print(f"Proposal comparison: {identity.state}. {identity.detail}")
+    if identity.state != "same captured proposal":
+        print("STOP at proposal identity: same captured proposal required.")
+        print("CI comparability and paired observations not evaluated.")
+        return _review_limits(6)
+
+    print("\n2. CI comparability")
+    try:
+        first, second = compare_ci_captures(*reports)
+    except (CIHandoffUnavailable, ReportIdentityUnavailable) as exc:
+        _safe_print(f"CI comparison refused: {exc}")
+        # Separate admitted attempt references explain a refusal without
+        # drawing paired conclusions or using a source in the other report.
+        for label, path, report, proposal in zip(("Left", "Right"), (left, right),
+                                                   reports, proposals, strict=True):
+            target = proposal.target
+            try:
+                attempt = captured_workflow_attempt(report, target.repository, target.head_sha)
+            except CIHandoffUnavailable as unavailable:
+                _safe_print(f"{label}: workflow-attempt identity not established: {unavailable}")
+            else:
+                _safe_print(f"{label}: recorded workflow {attempt.scope[0]}; "
+                            f"run {attempt.scope[1]} attempt {attempt.scope[2]}.")
+                _print_attempt_references(path, attempt)
+        print("STOP at CI comparability: no paired observations displayed.")
+        return _review_limits(6)
+
+    print("CI comparison admitted: one exact recorded workflow attempt.")
+    print("\n3. Recorded capture observations (differences and unassigned observations)")
+    _print_ci_capture_comparison(left, right, reports, first, second, reopen=False)
+    return _review_limits(0)
+
+
+def _review_limits(status: int) -> int:
+    print("Review only: no freshness or equal-evidence claim, evidence merge, "
+          "findings transfer, or new action permission. Recorded actions unchanged.")
+    return status
+
+
+def _print_attempt_references(path: str, capture: CapturedAttempt, *, reopen: bool = False) -> None:
+    _safe_print(f"  Workflow reference {capture.workflow.source_id}: {capture.workflow.locator}")
+    _safe_print(f"  Attempt facts {capture.attempt.source_id}: {capture.attempt.locator}")
+    if reopen:
+        _safe_print("  Reopen: " + shlex.join(("upgradepilot", "--open-report", path)))
+    _safe_print("  Inspect attempt: " + shlex.join(("upgradepilot", "--open-report", path,
+                                                   "--show-facts", capture.attempt.source_id)))
+
+
 def _compare_ci_coverage(left: str, right: str) -> int:
-    from .report_ci_handoff import CIHandoffUnavailable, compare_ci_captures, describe_observation
+    from .report_ci_handoff import CIHandoffUnavailable, compare_ci_captures
     from .report_identity import ReportIdentityUnavailable
 
     reports = []
@@ -481,6 +580,16 @@ def _compare_ci_coverage(left: str, right: str) -> int:
     identity = {f.name: f.value for f in reports[0].identity}
     _safe_print(f"{identity['repository']} PR #{identity['pull_number']}; "
                 f"head {identity['head_sha']}; base {identity['base_sha']}")
+    _print_ci_capture_comparison(left, right, reports, first, second)
+    return 0
+
+
+def _print_ci_capture_comparison(
+    left: str, right: str, reports: Sequence[InvestigationReport],
+    first: Capture, second: Capture, *, reopen: bool = True,
+) -> None:
+    from .report_ci_handoff import describe_observation
+
     _safe_print(f"Workflow {first.scope[0]}; run {first.scope[1]} attempt {first.scope[2]}. "
                 f"Matching declared instances: {len(first.jobs)}.")
     for label, path, capture, report in zip(("Left", "Right"), (left, right),
@@ -489,11 +598,7 @@ def _compare_ci_coverage(left: str, right: str) -> int:
                     f"recorded action {report.action.state}.")
         for question in capture.unknown_questions:
             _safe_print(f"  Recorded unknown: {question}")
-        _safe_print(f"  Workflow reference {capture.workflow.source_id}: {capture.workflow.locator}")
-        _safe_print(f"  Attempt facts {capture.attempt.source_id}: {capture.attempt.locator}")
-        _safe_print("  Reopen: " + shlex.join(("upgradepilot", "--open-report", path)))
-        _safe_print("  Inspect attempt: " + shlex.join(("upgradepilot", "--open-report", path,
-                                                       "--show-facts", capture.attempt.source_id)))
+        _print_attempt_references(path, capture, reopen=reopen)
     changes = 0
     for scope, a in first.jobs.items():
         b = second.jobs[scope]
@@ -513,7 +618,6 @@ def _compare_ci_coverage(left: str, right: str) -> int:
     print("Recorded correspondence and lifecycle only; not proof of command execution, "
           "dependency use, installation, test success, regression, or equal evidence. "
           "No findings transferred; neither capture is refreshed or preferred.")
-    return 0
 
 
 def _print_workspace_handoff(

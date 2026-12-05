@@ -65,6 +65,7 @@ upgradepilot --open-report PATH
 upgradepilot --compare-reports LEFT RIGHT
 upgradepilot --index-reports PATH [PATH ...]
 upgradepilot --compare-ci-coverage LEFT RIGHT
+upgradepilot --review-reports LEFT RIGHT
 upgradepilot --open-report PATH --show-source SOURCE_ID
 upgradepilot --open-report PATH --show-facts SOURCE_ID
 python -m upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
@@ -268,6 +269,22 @@ different workflow/attempt/declared instances, incompatible job identity, incomp
 or mixed scope or unavailable/unsupported legacy records. An admitted comparison
 exits 0 regardless of differences, not as a CI pass. Other modes/arguments are
 rejected (exit 2). No network, replay, evaluation or writes are performed.
+
+For a single staged saved-review handoff:
+
+```bash
+upgradepilot --review-reports first.json second.json
+```
+
+Reads exactly the two supplied ordinary reports, shows each recorded action and
+reopen command, then applies the existing proposal identity gate. A moved or
+unestablished proposal stops before CI. A same-proposal pair proceeds to the
+existing CI scope gate; refusal shows its reason and independently admitted
+attempt locators without paired job observations. Admission shows each capture's
+aggregate, unknowns, source locators and differing declared-job observations.
+Exit 0 means comparison admitted, 6 means a refused stage, and 2 means invalid
+arguments. No freshness, evidence equality, merged findings or new action claim
+follows. No acquisition, replay or writes occur.
 
 New investigations also preserve the first observed PR description when it fits the 256KiB UTF-8 bound. The PR source records its state, observation time, API locator, byte count and digest where available. Empty, missing, null, invalid and oversized bodies remain distinct; older reports may have no recorded description. Copied release notes remain unverified PR context, with upstream coverage unassessed.
 
