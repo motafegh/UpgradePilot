@@ -75,6 +75,7 @@ from .report import (
     ReportSource,
     ReportUnknown,
     _setup_failure_gap_overview,
+    _declared_python_review_hint,
 )
 from .report_file import ReportValidationError, serialized_source_fact_bytes
 from .target.artifact_environment import TargetArtifactEnvironmentEvidence
@@ -369,6 +370,8 @@ def project_investigation_report(
 
     # Mark only new records that can support this source-bound view. Historical
     # generators keep their previous rendering; no evidence is re-acquired.
+    if _declared_python_review_hint(report):
+        return replace(report, generator_version="11")
     return replace(report, generator_version="10") if _setup_failure_gap_overview(report) else report
 
 

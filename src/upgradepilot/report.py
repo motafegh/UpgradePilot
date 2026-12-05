@@ -118,8 +118,9 @@ def render_investigation_report(
     # Other profiles retain their existing presentation and version.
     selected_view = _selected_install_gap_lines(report.assessments, report.sources)
     family_view = _distribution_family_python_overview(report.assessments)
-    setup_gap = _setup_failure_gap_overview(report) if report.generator_version == "10" else []
-    renderer_version = "22" if setup_gap else "21" if family_view else "20" if selected_view else "19"
+    setup_gap = _setup_failure_gap_overview(report) if report.generator_version in {"10", "11"} else []
+    target_review = _declared_python_review_hint(report) if report.generator_version == "11" else []
+    renderer_version = "23" if target_review else "22" if setup_gap else "21" if family_view else "20" if selected_view else "19"
     lines = ["UpgradePilot public pull-request evidence"]
     lines.append(
         "Mode: saved report; no live refresh"
@@ -135,7 +136,7 @@ def render_investigation_report(
         )
     )
     lines.extend(f"{fact.label}: {fact.value}" for fact in report.identity)
-    overview = _first_view_lines(report, selected_gap=selected_view, family_view=family_view, setup_gap=setup_gap)
+    overview = _first_view_lines(report, selected_gap=selected_view, family_view=family_view, setup_gap=setup_gap, target_review=target_review)
     # An unsupported dependency transition has no normal overview, but the
     # explicitly selected refusal still deserves its own evidence-gap view.
     lines.extend(overview or selected_view)
@@ -180,7 +181,7 @@ def _pr_description_cue(report: InvestigationReport, *, saved: bool) -> tuple[st
 
 def _first_view_lines(
     report: InvestigationReport, *, selected_gap: list[str], family_view: list[str],
-    setup_gap: list[str],
+    setup_gap: list[str], target_review: list[str],
 ) -> list[str]:
     """Group recorded assessments for a quick read while leaving full detail below."""
     assessments = {item.assessment_id: item for item in report.assessments}
@@ -220,6 +221,7 @@ def _first_view_lines(
     python_compatibility = _artifact_python_compatibility_overview(report.assessments)
     sections.extend(python_compatibility)
     sections.extend(family_view)
+    sections.extend(target_review)
     sections.extend(setup_gap)
     artifact = assessments.get("artifact-candidate")
     if artifact is not None and (artifact.status, artifact.state) == ("available", "established"):
@@ -1019,6 +1021,121 @@ def _artifact_python_compatibility_overview(assessments: tuple[ReportAssessment,
     if len(exclusions) > 8:
         lines.append(f"{len(exclusions) - 8} more scoped exclusions in the detailed evidence.")
     return lines
+
+
+def _declared_python_review_hint(report: InvestigationReport) -> list[str]:
+    """One source review question, not an action or a fresh compatibility analysis."""
+    if report.action.state != "abstain":
+        return []
+    identity = {f.name: f.value for f in report.identity}
+    assessments = {a.assessment_id: a for a in report.assessments}
+    dependency = assessments.get("dependency")
+    if (dependency is None or (dependency.owner, dependency.status, dependency.state)
+            != ("dependency.change", "available", "supported")):
+        return []
+    transition = {f.name: f.value for f in dependency.facts}
+    package, old, proposed = (transition.get(k) for k in ("package", "old_version", "proposed_version"))
+    repo, head, base = (identity.get(k) for k in ("repository", "head_sha", "base_sha"))
+    normalized = transition.get("normalized_package")
+    if not all((package, old, proposed, repo, head, base, normalized)):
+        return []
+    comparisons = [a for a in report.assessments if a.owner == "impact.artifact_python_compatibility"]
+    environments = [a for a in report.assessments if a.owner == "target.artifact_environment"
+                    and a.assessment_id.startswith("artifact-environment-")]
+    inventory = assessments.get("artifact-environments")
+    if (len(comparisons) != 1 or len(environments) != 1 or inventory is None
+            or (inventory.owner, inventory.status, inventory.state) != ("target.artifact_environment", "available", "1")):
+        return []
+    comparison, = comparisons
+    environment, = environments
+    if ((comparison.status, comparison.state) != ("available", "new_exclusion")
+            or (environment.status, environment.state) != ("available", "available")):
+        return []
+    scope = {f.name: f.value for f in comparison.facts}
+    names = ("workflow", "job", "dependency_source", "python", "python_declaration_location")
+    if (len(scope) != len(comparison.facts) or not all(scope.get(k) for k in names)
+            or not re.fullmatch(r"[0-9]+\.[0-9]+", scope["python"])
+            or not re.fullmatch(r"setup-python python-version at line [1-9][0-9]*", scope["python_declaration_location"])
+            or (scope.get("old_version"), scope.get("proposed_version")) != (old, proposed)
+            or (scope.get("old_result"), scope.get("proposed_result")) != ("overlaps", "excludes")):
+        return []
+    path, sep, revision = scope["workflow"].rpartition(" @ ")
+    if not path or not sep or revision != head:
+        return []
+    by_id = {s.source_id: s for s in report.sources}
+    env = {f.name: f.value for f in environment.facts}
+    if (len(env) != len(environment.facts) or env.get("installation_declaration") != "observed"
+            or any(env.get(k) != scope[k] for k in names)):
+        return []
+    workflow_locator = f"https://github.com/{repo}/blob/{head}/{quote(path, safe='/')}"
+    workflow_sources = [s for s in report.sources
+                        if s.source_id in comparison.source_ids and s.source_id in environment.source_ids
+                        and s.kind == "workflow_source" and s.retention == "reference_only"
+                        and s.locator == workflow_locator
+                        and all({f.name: f.value for f in s.identity}.get(k) == scope[k] for k in names)]
+    dependency_sources = [s for s in report.sources if s.source_id in dependency.source_ids
+                          and s.kind == "dependency_source"]
+    if len(workflow_sources) != 1 or len(dependency_sources) != 1:
+        return []
+    workflow, = workflow_sources
+    dependency_source, = dependency_sources
+    dependency_identity = {f.name: f.value for f in dependency_source.identity}
+    if (dependency_identity.get("path") != scope["dependency_source"]
+            or dependency_identity.get("format") != "exact_requirement"
+            or (dependency_identity.get("base_sha"), dependency_identity.get("head_sha")) != (base, head)
+            or dependency_source.locator != f"https://github.com/{repo}/blob/{head}/{quote(scope['dependency_source'], safe='/')}"):
+        return []
+    metadata_sources = []
+    for role, version, parent_id in (("old", old, "old-package"), ("proposed", proposed, "package")):
+        source = by_id.get(scope.get(f"{role}_family_source", ""))
+        parent = assessments.get(parent_id)
+        if (source is None or parent is None or source.kind != "package_metadata"
+                or source.retention != "selected_facts"
+                or source.locator != f"https://pypi.org/pypi/{quote(normalized, safe='')}/{quote(version, safe='')}/json"
+                or source.source_id not in comparison.source_ids or source.source_id not in parent.source_ids
+                or (parent.owner, parent.status, parent.state) != ("pypi.release", "available", "available")
+                or not _matches_requested_release(parent.facts, package, version)
+                or not _matches_requested_release(source.identity, package, version)):
+            return []
+        metadata = {f.name: f.value for f in source.identity}
+        count = scope.get(f"{role}_file_count", "")
+        if (not re.fullmatch(r"[1-9][0-9]*", count)
+                or metadata.get("distribution_count") != count):
+            return []
+        # Require the retained exact file facts, not merely a summary or URL.
+        rows = [v for k, v in metadata.items() if re.fullmatch(r"file_[1-9][0-9]*_filename", k)]
+        if str(len(rows)) != count or len(set(rows)) != len(rows):
+            return []
+        for i in range(1, len(rows) + 1):
+            if (not metadata.get(f"file_{i}_filename")
+                    or not re.fullmatch(r"[0-9a-f]{64}", metadata.get(f"file_{i}_sha256", ""))):
+                return []
+            if role == "proposed" and metadata.get(f"file_{i}_requires_python") in (None, "", "not recorded"):
+                return []
+        metadata_sources.append(source)
+    if (scope.get("proposed_excluded_count") != scope["proposed_file_count"]
+            or scope.get("proposed_overlap_count") != "0"
+            or scope.get("proposed_unresolved_count") != "0"
+            or not re.fullmatch(r"[1-9][0-9]*", scope.get("old_overlap_count", ""))):
+        return []
+    old_metadata, proposed_metadata = metadata_sources
+    return [
+        "", "Declared Python target review (read-only evidence check)",
+        f"Reviewer question: Is Python {scope['python']} still the intended supported target for "
+        f"job {scope['job']!r} and {scope['dependency_source']} at this exact head?",
+        f"Recorded declaration: {scope['python_declaration_location']} ({workflow.source_id}); {workflow_locator}",
+        f"Exact single-pin transition: {package} {old} -> {proposed} ({dependency_source.source_id}).",
+        f"Compare that declaration with the recorded file-level Requires-Python metadata "
+        f"for {package} {proposed} ({proposed_metadata.source_id}): {proposed_metadata.locator}",
+        f"Inspect retained proposed file facts with --open-report PATH --show-facts {proposed_metadata.source_id}.",
+        f"Old release comparison facts: --open-report PATH --show-facts {old_metadata.source_id}.",
+        "The workflow locator is a reference; original workflow text is not retained by this report.",
+        "If the declared line remains intended, the proposed release's published exclusion is relevant to that scope. "
+        "If it is not intended, applicability to the intended target remains unresolved; no alternative target is inferred. "
+        "If intent is unclear, the scope question stays open.",
+        "Intent is not established by the declaration. This check does not establish observed interpreter, "
+        "installation, resolution or historical failure cause, and grants no maintainer action permission. Abstention is unchanged.",
+    ]
 
 
 def _distribution_family_python_overview(assessments: tuple[ReportAssessment, ...]) -> list[str]:

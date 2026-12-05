@@ -405,7 +405,7 @@ class ReportProjectionTests(unittest.TestCase):
                 return project_investigation_report(_run(h, _dependency()))
 
         report = report_for()
-        self.assertEqual(report.generator_version, "10")
+        self.assertEqual(report.generator_version, "11")
         reopened = decode_report(encode_report(report))
         self.assertEqual(report, reopened)
         ordinary = render_investigation_report(report)
@@ -421,6 +421,10 @@ class ReportProjectionTests(unittest.TestCase):
         self.assertEqual(reopened.action.state, "abstain")
         self.assertNotIn("Python setup failure attribution gap",
                          render_investigation_report(replace(report, generator_version="9")))
+        historical = render_investigation_report(replace(report, generator_version="10"))
+        self.assertIn("Python setup failure attribution gap", historical)
+        self.assertNotIn("Declared Python target review", historical)
+
         for values in (
             {"floor": ">=3.9"}, {"floor": "invalid"}, {"floor": None},
             {"failed_name": "Other failure"}, {"skipped_name": "Other skip"},
@@ -440,6 +444,67 @@ class ReportProjectionTests(unittest.TestCase):
             if source.kind == "workflow_execution" else source for source in report.sources
         ))
         self.assertNotIn("Python setup failure attribution gap", render_investigation_report(changed))
+
+    def test_declared_python_target_review_is_bound_and_not_an_action(self):
+        # Owned fabricated provider inputs through ordinary investigation.
+        setup = ('      - uses: actions/setup-python@v5\n        with:\n'
+                 '          python-version: "3.9"\n')
+        def report_for(declaration=setup, floor=">=3.11", second_job=False):
+            h = _Harness()
+            h.package_client = None
+            h.stop_upstream_at_changelog()
+            job = ('    runs-on: ubuntu-latest\n    steps:\n'
+                   '      - uses: actions/checkout@v4\n' + declaration +
+                   '      - run: pip install -r requirements.txt\n')
+            h.set_workflow('jobs:\n  test:\n' + job +
+                           ('  another:\n' + job if second_job else ''),
+                           job_names=("test", "another") if second_job else ("test",))
+            releases = []
+            for version, constraint in (("1.1", floor), ("1.0", ">=3.9")):
+                payload = _release_payload(name="demo", version=version)
+                payload["urls"][0].update(filename=f"demo-{version}-py3-none-any.whl",
+                                          requires_python=constraint)
+                releases.append(_response(200, payload))
+            session = Mock()
+            session.get.side_effect = releases
+            with patch("upgradepilot.investigation.PyPIReleaseClient",
+                       side_effect=lambda **kw: PyPIReleaseClient(session=session, **kw)):
+                return project_investigation_report(_run(h, _dependency()))
+
+        hint = "Declared Python target review (read-only evidence check)"
+        report = report_for()
+        self.assertEqual(report.generator_version, "11")
+        saved = decode_report(encode_report(report))
+        ordinary = render_investigation_report(report)
+        offline = render_investigation_report(saved, saved=True)
+        self.assertEqual(ordinary.replace("Mode: new investigation report", "Mode: saved report; no live refresh"), offline)
+        self.assertEqual(saved, report)
+        self.assertEqual(saved.action.state, "abstain")
+        self.assertIn(hint, offline)
+        self.assertIn("Is Python 3.9 still the intended supported target for job 'test' and requirements.txt", offline)
+        self.assertIn("https://pypi.org/pypi/demo/1.1/json", offline)
+        self.assertIn("no alternative target is inferred", offline)
+        self.assertIn("grants no maintainer action permission. Abstention is unchanged.", offline)
+        source = next(s for s in saved.sources if s.kind == "package_metadata" and s.locator.endswith("/1.1/json"))
+        self.assertIn(f"--show-facts {source.source_id}", offline)
+        self.assertIn("File Requires-Python [file_1_requires_python]: >=3.11", render_report_facts(saved, source.source_id))
+        for kwargs in (
+            {"declaration": ""}, {"declaration": setup + setup.replace("3.9", "3.11")},
+            {"floor": ">=3.9"}, {"floor": None}, {"floor": "invalid"},
+            {"second_job": True},
+        ):
+            with self.subTest(kwargs=kwargs):
+                negative = report_for(**kwargs)
+                self.assertNotEqual(negative.generator_version, "11")
+                self.assertEqual(negative.action.state, "abstain")
+                self.assertNotIn(hint, render_investigation_report(decode_report(encode_report(negative)), saved=True))
+        for changed in (
+            replace(source, locator="https://pypi.org/pypi/demo/1.0/json"),
+            replace(source, identity=tuple(f for f in source.identity if f.name != "file_1_requires_python")),
+        ):
+            tampered = replace(saved, sources=tuple(changed if s == source else s for s in saved.sources))
+            self.assertNotIn(hint, render_investigation_report(tampered))
+        self.assertNotIn(hint, render_investigation_report(replace(saved, generator_version="9")))
 
     def test_step_detail_budget_counts_serialized_bytes_and_preserves_whole_attempts(self):
         investigation = _supported_investigation()
