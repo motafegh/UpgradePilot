@@ -301,6 +301,15 @@ preview does not change the saved report or its action.
 upgradepilot --open-workspace PATH --revision REVISION_ID --replay-selected-workflow-projection
 ```
 
+After an ordinary selected-workflow Workspace save or exact offline reopen,
+the Workspace handoff checks the same replay admission contract read-only.
+If its comparison inputs are admitted, it prints the exact revision's
+`Compare selected projection:` command and says **not replayed**. Otherwise
+it reports a refusal reason and offers no comparison command. A native-only
+earlier revision remains readable without backfill. The handoff is outside the
+saved report; admission is not a reproduced result, and comparison remains
+explicitly opt-in.
+
 This opt-in contract admits only a complete, positive selected-workflow
 declaration with its typed exact native inputs and one historical report
 delivery (method `selected-workflow/1`, report generator `8`). The reader

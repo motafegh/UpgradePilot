@@ -1,6 +1,7 @@
 """Selected-workflow Workspace delivery and exact offline consumer controls."""
 
 import io
+import shlex
 import tempfile
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
@@ -146,6 +147,39 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
     def replay(self, path, revision_id):
         return self.open(path, revision_id, "--replay-selected-workflow-projection")
 
+    def test_ordinary_save_and_offline_reopen_offer_exact_opt_in_comparison(self):
+        # Fabricated supported inputs through the ordinary installed CLI, not
+        # a separately composed report/checkpoint. Admission must not replay.
+        self.root = self.root / "with spaces"
+        self.root.mkdir()
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view",
+                   side_effect=AssertionError("handoff must not replay")):
+            path, revision_id, report, live = self.save()
+            database = path / "workspace.sqlite3"
+            report_file = self.root / "report.json"
+            before = database.read_bytes(), report_file.read_bytes()
+            with patch.object(CheckpointStore, "publish", side_effect=AssertionError("store write forbidden")), patch(
+                "socket.socket.connect", side_effect=AssertionError("network forbidden")
+            ):
+                status, offline = self.open(path, revision_id)
+        self.assertEqual(status, 0, offline)
+        command = shlex.join(("upgradepilot", "--open-workspace", str(path), "--revision", revision_id,
+                              "--replay-selected-workflow-projection"))
+        for output in (live, offline):
+            self.assertIn("Selected projection replay: comparison inputs admitted; not replayed.", output)
+            self.assertIn("Compare selected projection: " + command, output)
+            self.assertNotIn("Replay outcome:", output)
+        self.assertEqual(before, (database.read_bytes(), report_file.read_bytes()))
+        self.assertEqual(report.action.state, "abstain")
+        self.assertEqual(encode_report(report), before[1])
+        self.assertEqual(live.split("Workspace lineage:", 1)[0].replace(
+            "Mode: new investigation report", "Mode: saved report; no live refresh"),
+            offline.split("Selected workflow source:", 1)[0])
+        code, result = run_cli(shlex.split(command)[1:])
+        self.assertEqual(code, 0, result)
+        self.assertIn("Replay outcome: reproduced", result)
+        self.assertEqual(before, (database.read_bytes(), report_file.read_bytes()))
+
     def test_replay_projection_reproduces_only_selected_typed_slice(self):
         path, revision_id, report, _ = self.save()
         from upgradepilot.report_projection import project_selected_workflow_view
@@ -175,7 +209,10 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
         self.assertEqual(report.action.state, "abstain")
 
     def test_replay_projection_refuses_missing_source_and_native_only_revision(self):
-        path, revision_id, _, _ = self.save("missing")
+        path, revision_id, _, live = self.save("missing")
+        for output in (live, self.open(path, revision_id)[1]):
+            self.assertIn("Selected projection replay: unavailable (incomplete_projection_input).", output)
+            self.assertNotIn("Compare selected projection:", output)
         with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
             status, display = self.replay(path, revision_id)
         self.assertEqual(status, 9, display)
@@ -197,6 +234,10 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
         path, revision_id, _, _ = self.save()
         opened = open_caller_signature_checkpoint(CheckpointStore.open(path, read_only=True), revision_id)
         earlier = opened.selected.revision.predecessor_id
+        code, historical = self.open(path, earlier)
+        self.assertEqual(code, 0, historical)
+        self.assertIn("Selected projection replay: unavailable (missing_or_ambiguous_report_delivery).", historical)
+        self.assertNotIn("Compare selected projection:", historical)
         with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
             status, display = self.replay(path, earlier)
         self.assertEqual(status, 9, display)
@@ -249,7 +290,9 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
         from upgradepilot.caller_signature_delivery import SELECTED_WORKFLOW_REPORT_METHOD
         with patch("upgradepilot.caller_signature_delivery.SELECTED_WORKFLOW_REPORT_METHOD",
                    replace(SELECTED_WORKFLOW_REPORT_METHOD, version="selected-workflow/999")):
-            path, revision_id, _, _ = self.save()
+            path, revision_id, _, live = self.save()
+        self.assertIn("Selected projection replay: unavailable (unsupported_report_projection).", live)
+        self.assertNotIn("Compare selected projection:", live)
         with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
             status, display = self.replay(path, revision_id)
         self.assertEqual(status, 9, display)

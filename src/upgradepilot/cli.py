@@ -372,6 +372,19 @@ def _print_workspace_handoff(
         _safe_print(f"Workspace store: {store_path}")
         command = shlex.join(("upgradepilot", "--open-workspace", str(store_path), "--revision", revision.revision_id))
         _safe_print(f"Open confirmed revision: {command}")
+        if "selected_workflow" in families:
+            from .workspace.selected_projection_replay import selected_projection_replay_availability
+            try:
+                replay_store = CheckpointStore.open(store_path, read_only=True)
+                reason = selected_projection_replay_availability(replay_store, revision.revision_id)
+            except CheckpointStorageError as error:
+                reason = error.reason
+            if reason is None:
+                print("Selected projection replay: comparison inputs admitted; not replayed.")
+                _safe_print(f"Compare selected projection: {command} --replay-selected-workflow-projection")
+            else:
+                _safe_print(f"Selected projection replay: unavailable ({reason}).")
+
 
 
 def _run_caller_signature(
