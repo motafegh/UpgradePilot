@@ -85,6 +85,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--compare-ci-coverage", nargs=2, metavar=("LEFT", "RIGHT"),
         help="Compare recorded declared-job coverage for the same proposal and exact CI attempt offline.",
     )
+    parser.add_argument(
+        "--index-reports", action="append", nargs="+", metavar="PATH",
+        help="Index 1–16 explicitly selected saved reports for offline comparison selection.",
+    )
     inspection = parser.add_mutually_exclusive_group()
     inspection.add_argument(
         "--show-source", metavar="SOURCE_ID",
@@ -135,6 +139,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.index_reports is not None:
+        if any(value is not None and value is not False
+               for name, value in vars(args).items() if name != "index_reports"):
+            parser.error("--index-reports cannot be combined with any other mode or argument")
+        if len(args.index_reports) != 1 or not 1 <= len(args.index_reports[0]) <= 16:
+            parser.error("--index-reports requires one explicit list of 1–16 report paths")
+        return _index_reports(args.index_reports[0])
     if args.compare_ci_coverage is not None:
         if any(value is not None and value is not False
                for name, value in vars(args).items() if name != "compare_ci_coverage"):
@@ -365,6 +376,59 @@ __all__ = ("build_parser", "main")
 
 def _safe_print(value: str) -> None:
     print("".join(c for c in value if c in "\n\t" or c.isprintable()))
+
+
+def _index_reports(paths: Sequence[str]) -> int:
+    from .report_identity import (
+        ReportIdentityUnavailable, captured_proposal, describe_captured_proposal,
+    )
+    from .report_ci_handoff import CIHandoffUnavailable, captured_workflow_attempt, captured_ci_scope
+
+    print("Saved report index: explicit paths in supplied order; offline.")
+    incomplete = False
+    for index, path in enumerate(paths, 1):
+        _safe_print(f"\n[{index}] {path!r}")
+        try:
+            report = read_report(path)
+        except ReportValidationError:
+            print("  Saved report rejected or unavailable.")
+            incomplete = True
+            continue
+        _safe_print(f"  Recorded action: {report.action.state}")
+        _safe_print("  Reopen: " + shlex.join(("upgradepilot", "--open-report", path)))
+        try:
+            proposal = captured_proposal(report)
+        except ReportIdentityUnavailable as exc:
+            _safe_print(f"  Proposal identity not established: {exc}")
+            print("  Workflow-attempt identity not admitted without proposal identity.")
+            incomplete = True
+            continue
+        _safe_print("  Admitted proposal: " + describe_captured_proposal(proposal))
+        target = proposal.target
+        try:
+            attempt = captured_workflow_attempt(report, target.repository, target.head_sha)
+        except CIHandoffUnavailable as exc:
+            _safe_print(f"  Workflow-attempt identity not established: {exc}")
+            incomplete = True
+            continue
+        _safe_print(f"  Recorded workflow: {attempt.scope[0]} at {target.head_sha}")
+        _safe_print(f"  Recorded run {attempt.scope[1]} attempt {attempt.scope[2]}")
+        _safe_print(f"  Workflow reference {attempt.workflow.source_id}: {attempt.workflow.locator}")
+        _safe_print(f"  Attempt facts {attempt.attempt.source_id}: {attempt.attempt.locator}")
+        _safe_print("  Inspect attempt: " + shlex.join(("upgradepilot", "--open-report", path,
+                                                       "--show-facts", attempt.attempt.source_id)))
+        try:
+            scope = captured_ci_scope(report, attempt)
+        except CIHandoffUnavailable as exc:
+            _safe_print(f"  Declared-job comparison scope not established: {exc}")
+            incomplete = True
+            continue
+        print(f"  Individual declared-job scope admitted: {len(scope.jobs)} recorded instances.")
+    print("\nSelection aid only; no pair compared or recommended. "
+          "Matching labels or identity alone do not establish pair compatibility, freshness, "
+          "equal evidence or action permission.")
+    print("Select two paths explicitly for --compare-reports or --compare-ci-coverage.")
+    return 6 if incomplete else 0
 
 
 def _compare_reports(left: str, right: str) -> int:

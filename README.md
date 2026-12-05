@@ -63,6 +63,7 @@ The installed entry points are equivalent:
 upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
 upgradepilot --open-report PATH
 upgradepilot --compare-reports LEFT RIGHT
+upgradepilot --index-reports PATH [PATH ...]
 upgradepilot --compare-ci-coverage LEFT RIGHT
 upgradepilot --open-report PATH --show-source SOURCE_ID
 upgradepilot --open-report PATH --show-facts SOURCE_ID
@@ -225,6 +226,25 @@ identity agreement is not evidence equality or authenticity. No report is
 merged or amended, no finding or action is transferred, and neither head is
 claimed current. It requires neither a Workspace store nor any provider access.
 Open either original report separately to inspect its own evidence and action.
+
+Before choosing a pair, index an explicit list of 1–16 saved report paths:
+
+```bash
+upgradepilot --index-reports first.json second.json archived.json
+```
+
+The index processes only those files in supplied order. It shows each report's
+admitted frozen proposal identity, separately admitted recorded workflow/run/attempt,
+and whether the individual declared-job scope is admitted, with its own reopen
+and fact-inspection commands. Missing, rejected, conflicting or unsupported scopes
+are identified without hiding other rows. An admitted attempt can lack matrix
+instance evidence; that is not pair compatibility. The index never discovers
+directories, ranks captures by freshness, or selects or recommends a pair. Choose
+two explicit paths for the actual identity or CI comparison gates. Exit 0 means
+all listed rows have individual proposal/attempt/job scope admission; exit 6 means
+at least one row has an unavailable or refused scope; exit 2 rejects invalid list
+size, repeated list option or other mode arguments. None of these codes signifies
+a CI result or action permission.
 
 For a second-stage CI handoff of two reports admitted as the same captured proposal:
 

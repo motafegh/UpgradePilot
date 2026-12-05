@@ -43,11 +43,15 @@ class JobObservation:
 
 
 @dataclass(frozen=True, slots=True)
-class Capture:
+class CapturedAttempt:
     workflow: ReportSource
     attempt: ReportSource
     scope: tuple[str, str, str]  # path, run ID, attempt
     coverage: ReportAssessment
+
+
+@dataclass(frozen=True, slots=True)
+class Capture(CapturedAttempt):
     unknown_questions: tuple[str, ...]
     jobs: dict[JobScope, JobObservation]
     unassigned: tuple[JobObservation, ...]
@@ -85,11 +89,23 @@ def _linked(report: InvestigationReport, assessment: ReportAssessment,
     return facts
 
 
-def _capture(report: InvestigationReport, repository: str, head: str) -> Capture:
+def captured_workflow_attempt(report: InvestigationReport, repository: str, head: str) -> CapturedAttempt:
+    """Admit the single linked ordinary workflow/attempt, independently of job scope."""
+    try:
+        return _captured_workflow_attempt(report, repository, head)
+    except (KeyError, ValueError) as exc:
+        if isinstance(exc, CIHandoffUnavailable):
+            raise
+        raise CIHandoffUnavailable("Required CI scope facts absent or invalid.") from exc
+
+
+def _captured_workflow_attempt(report: InvestigationReport, repository: str, head: str) -> CapturedAttempt:
     attempts = [s for s in report.sources if s.kind == "workflow_execution"]
     workflows = [a for a in report.assessments if a.assessment_id.startswith("ci-workflow-")]
-    if len(attempts) != 1 or len(workflows) != 1:
-        raise CIHandoffUnavailable("Unavailable or mixed scope: one recorded workflow/attempt is required.")
+    if len(attempts) > 1 or len(workflows) > 1:
+        raise CIHandoffUnavailable("Unavailable or mixed scope: multiple recorded workflows/attempts.")
+    if not attempts or not workflows:
+        raise CIHandoffUnavailable("Unavailable or mixed scope: required recorded workflow/attempt missing.")
     attempt = attempts[0]
     run = _facts(attempt.identity)
     run_id, attempt_id = run["run_id"], run["run_attempt"]
@@ -118,6 +134,25 @@ def _capture(report: InvestigationReport, repository: str, head: str) -> Capture
         raise CIHandoffUnavailable("Recorded CI coverage is unavailable or unsupported.")
     _linked(report, coverage, {attempt.source_id})
     _linked(report, workflow_assessment, links)
+    return CapturedAttempt(workflow, attempt, (path, run_id, attempt_id), coverage)
+
+
+def captured_ci_scope(report: InvestigationReport, captured: CapturedAttempt) -> Capture:
+    """Check the existing declared-instance scope, using this report's admitted attempt."""
+    try:
+        return _captured_ci_scope(report, captured)
+    except (KeyError, ValueError) as exc:
+        if isinstance(exc, CIHandoffUnavailable):
+            raise
+        raise CIHandoffUnavailable("Required CI scope facts absent or invalid.") from exc
+
+
+def _captured_ci_scope(report: InvestigationReport, captured: CapturedAttempt) -> Capture:
+    workflow, attempt = captured.workflow, captured.attempt
+    path, run_id, attempt_id = captured.scope
+    run = _facts(attempt.identity)
+    head = run["head_sha"]
+    links = {attempt.source_id, workflow.source_id}
     raw_ids = {m[1] for key in run if (m := re.fullmatch(r"job_([1-9][0-9]*)_name", key))}
     job_fact_ids = {m[1] for key in run if (m := re.fullmatch(
         r"job_([1-9][0-9]*)_(?:head_sha|status|conclusion|steps)", key))}
@@ -185,7 +220,7 @@ def _capture(report: InvestigationReport, repository: str, head: str) -> Capture
         raise CIHandoffUnavailable("Unavailable or legacy scope: no retained matrix instance records.")
     if assigned != raw_ids:
         raise CIHandoffUnavailable("Reported job inventory is not closed by the recorded scope.")
-    return Capture(workflow, attempt, (path, run_id, attempt_id), coverage,
+    return Capture(workflow, attempt, (path, run_id, attempt_id), captured.coverage,
                    tuple(u.question for u in report.unknowns if u.assessment_id == "ci"),
                    jobs, tuple(unassigned))
 
@@ -199,7 +234,8 @@ def compare_ci_captures(left: InvestigationReport, right: InvestigationReport) -
     captures = []
     for label, report in (("Left", left), ("Right", right)):
         try:
-            captures.append(_capture(report, a.target.repository, a.target.head_sha))
+            captures.append(captured_ci_scope(
+                report, captured_workflow_attempt(report, a.target.repository, a.target.head_sha)))
         except (KeyError, ValueError) as exc:
             detail = str(exc) if isinstance(exc, CIHandoffUnavailable) else "Required CI scope facts absent or invalid."
             raise CIHandoffUnavailable(f"{label}: {detail}") from exc
