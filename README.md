@@ -63,6 +63,7 @@ The installed entry points are equivalent:
 upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
 upgradepilot --open-report PATH
 upgradepilot --compare-reports LEFT RIGHT
+upgradepilot --compare-ci-coverage LEFT RIGHT
 upgradepilot --open-report PATH --show-source SOURCE_ID
 upgradepilot --open-report PATH --show-facts SOURCE_ID
 python -m upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
@@ -224,6 +225,29 @@ identity agreement is not evidence equality or authenticity. No report is
 merged or amended, no finding or action is transferred, and neither head is
 claimed current. It requires neither a Workspace store nor any provider access.
 Open either original report separately to inspect its own evidence and action.
+
+For a second-stage CI handoff of two reports admitted as the same captured proposal:
+
+```bash
+upgradepilot --compare-ci-coverage first.json second.json
+```
+
+This narrowly compares **recorded declared-job correspondence and lifecycle** for
+one identical workflow path and run/attempt, with matching retained matrix-instance
+scope. It shows each capture's own aggregate CI state, recorded unknowns, action,
+workflow reference, attempt fact link and separate reopen command. Changed job rows
+distinguish associated reported outcomes, explicit skipped outcomes, missing job
+evidence and unresolved correspondence; unassigned reported jobs remain separate.
+No difference in these fields is not evidence equality. A reported success or skip
+is not a claim about command execution, installed versions, test success or dependency
+compatibility; missing evidence is not a regression. No conclusions move between
+reports.
+
+The command refuses comparison (exit 6) on disputed or moved proposal identity,
+different workflow/attempt/declared instances, incompatible job identity, incomplete
+or mixed scope or unavailable/unsupported legacy records. An admitted comparison
+exits 0 regardless of differences, not as a CI pass. Other modes/arguments are
+rejected (exit 2). No network, replay, evaluation or writes are performed.
 
 New investigations also preserve the first observed PR description when it fits the 256KiB UTF-8 bound. The PR source records its state, observation time, API locator, byte count and digest where available. Empty, missing, null, invalid and oversized bodies remain distinct; older reports may have no recorded description. Copied release notes remain unverified PR context, with upstream coverage unassessed.
 

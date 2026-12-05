@@ -81,6 +81,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--compare-reports", nargs=2, metavar=("LEFT", "RIGHT"),
         help="Compare the recorded proposal identity of two selected ordinary reports offline.",
     )
+    parser.add_argument(
+        "--compare-ci-coverage", nargs=2, metavar=("LEFT", "RIGHT"),
+        help="Compare recorded declared-job coverage for the same proposal and exact CI attempt offline.",
+    )
     inspection = parser.add_mutually_exclusive_group()
     inspection.add_argument(
         "--show-source", metavar="SOURCE_ID",
@@ -131,6 +135,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.compare_ci_coverage is not None:
+        if any(value is not None and value is not False
+               for name, value in vars(args).items() if name != "compare_ci_coverage"):
+            parser.error("--compare-ci-coverage cannot be combined with any other mode or argument")
+        return _compare_ci_coverage(*args.compare_ci_coverage)
     if args.compare_reports is not None:
         if any(value is not None and value is not False
                for name, value in vars(args).items() if name != "compare_reports"):
@@ -385,6 +394,62 @@ def _compare_reports(left: str, right: str) -> int:
     print("Recorded identity only; not proof of equal evidence or authenticity. "
           "No current-head claim, findings transfer, merge, or action permission.")
     return 0 if comparable else 6
+
+
+def _compare_ci_coverage(left: str, right: str) -> int:
+    from .report_ci_handoff import CIHandoffUnavailable, compare_ci_captures, describe_observation
+    from .report_identity import ReportIdentityUnavailable
+
+    reports = []
+    for label, path in (("Left", left), ("Right", right)):
+        try:
+            reports.append(read_report(path))
+        except ReportValidationError:
+            print(f"CI comparison refused: {label} saved report rejected or unavailable.")
+            return 6
+    try:
+        first, second = compare_ci_captures(*reports)
+    except (CIHandoffUnavailable, ReportIdentityUnavailable) as exc:
+        _safe_print(f"CI comparison refused: {exc}")
+        return 6
+
+    print("Saved CI coverage handoff: same captured proposal; one exact recorded attempt.")
+    identity = {f.name: f.value for f in reports[0].identity}
+    _safe_print(f"{identity['repository']} PR #{identity['pull_number']}; "
+                f"head {identity['head_sha']}; base {identity['base_sha']}")
+    _safe_print(f"Workflow {first.scope[0]}; run {first.scope[1]} attempt {first.scope[2]}. "
+                f"Matching declared instances: {len(first.jobs)}.")
+    for label, path, capture, report in zip(("Left", "Right"), (left, right),
+                                             (first, second), reports, strict=True):
+        _safe_print(f"{label}: aggregate CI {capture.coverage.state} ({capture.coverage.reason}); "
+                    f"recorded action {report.action.state}.")
+        for question in capture.unknown_questions:
+            _safe_print(f"  Recorded unknown: {question}")
+        _safe_print(f"  Workflow reference {capture.workflow.source_id}: {capture.workflow.locator}")
+        _safe_print(f"  Attempt facts {capture.attempt.source_id}: {capture.attempt.locator}")
+        _safe_print("  Reopen: " + shlex.join(("upgradepilot", "--open-report", path)))
+        _safe_print("  Inspect attempt: " + shlex.join(("upgradepilot", "--open-report", path,
+                                                       "--show-facts", capture.attempt.source_id)))
+    changes = 0
+    for scope, a in first.jobs.items():
+        b = second.jobs[scope]
+        if a.observed_fields == b.observed_fields:
+            continue
+        changes += 1
+        coordinates = ", ".join(f"{name}={value}" for name, value in scope.coordinates)
+        _safe_print(f"Declared job {scope.job}; source index {scope.source_index}, "
+                    f"slot {scope.slot}; {coordinates or 'ordinary context'}")
+        _safe_print(f"  Left: {describe_observation(a)} [{a.assessment_id}]")
+        _safe_print(f"  Right: {describe_observation(b)} [{b.assessment_id}]")
+    if not changes:
+        print("No difference in the compared declared-job correspondence/lifecycle fields.")
+    for label, capture in (("Left", first), ("Right", second)):
+        for row in capture.unassigned:
+            _safe_print(f"{label} unassigned observation: {describe_observation(row)} [{row.assessment_id}]")
+    print("Recorded correspondence and lifecycle only; not proof of command execution, "
+          "dependency use, installation, test success, regression, or equal evidence. "
+          "No findings transferred; neither capture is refreshed or preferred.")
+    return 0
 
 
 def _print_workspace_handoff(
