@@ -62,6 +62,7 @@ The installed entry points are equivalent:
 ```text
 upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
 upgradepilot --open-report PATH
+upgradepilot --compare-reports LEFT RIGHT
 upgradepilot --open-report PATH --show-source SOURCE_ID
 upgradepilot --open-report PATH --show-facts SOURCE_ID
 python -m upgradepilot repository pull_number [--github-auth {anonymous,token-env}] [--expected-base SHA] [--expected-head SHA] [--save-report PATH]
@@ -203,6 +204,26 @@ upgradepilot --open-report report.json
 ```
 
 The saved file preserves structured findings, questions, source identities, already-retained upstream text/quotes and explicit preservation limits. Selected metadata remains distinct from a complete raw provider response. Source references alone do not guarantee offline access to their original content. The file has a versioned JSON envelope and a corruption-detection digest; neither establishes authenticity or semantic truth.
+
+For a saved-review handoff, select **two explicit ordinary report files**:
+
+```bash
+upgradepilot --compare-reports first.json second.json
+```
+
+The offline consumer checks the recorded repository/PR, full frozen base/head IDs,
+and admitted exact Python package transition against its linked PR, producer and
+dependency source identities. Ordinary generator versions 7–12 with complete,
+consistent Dependabot evidence are supported. It prints both recorded identities
+and one result: `same captured proposal`, `different head/base` (same PR, changed
+base and/or head), or `identity not established` (not comparable). The last
+includes different repositories/PRs, incomplete, unsupported or inconsistent
+records. The first two exit 0, the last exits 6; combining with any other mode
+or argument exits 2. Different observations can belong to the same proposal;
+identity agreement is not evidence equality or authenticity. No report is
+merged or amended, no finding or action is transferred, and neither head is
+claimed current. It requires neither a Workspace store nor any provider access.
+Open either original report separately to inspect its own evidence and action.
 
 New investigations also preserve the first observed PR description when it fits the 256KiB UTF-8 bound. The PR source records its state, observation time, API locator, byte count and digest where available. Empty, missing, null, invalid and oversized bodies remain distinct; older reports may have no recorded description. Copied release notes remain unverified PR context, with upstream coverage unassessed.
 

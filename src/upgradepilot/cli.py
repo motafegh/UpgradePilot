@@ -77,6 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="Open a saved report offline without gathering new evidence.",
     )
+    parser.add_argument(
+        "--compare-reports", nargs=2, metavar=("LEFT", "RIGHT"),
+        help="Compare the recorded proposal identity of two selected ordinary reports offline.",
+    )
     inspection = parser.add_mutually_exclusive_group()
     inspection.add_argument(
         "--show-source", metavar="SOURCE_ID",
@@ -127,6 +131,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.compare_reports is not None:
+        if any(value is not None and value is not False
+               for name, value in vars(args).items() if name != "compare_reports"):
+            parser.error("--compare-reports cannot be combined with any other mode or argument")
+        return _compare_reports(*args.compare_reports)
     selected_workflow_job = None
     selection = (args.select_workflow, args.select_workflow_job)
     if any(value is not None for value in selection):
@@ -347,6 +356,35 @@ __all__ = ("build_parser", "main")
 
 def _safe_print(value: str) -> None:
     print("".join(c for c in value if c in "\n\t" or c.isprintable()))
+
+
+def _compare_reports(left: str, right: str) -> int:
+    from .report_identity import (
+        ReportIdentityUnavailable, captured_proposal,
+        compare_captured_proposals, describe_captured_proposal,
+    )
+
+    proposals = []
+    for label, path in (("Left", left), ("Right", right)):
+        try:
+            proposal = captured_proposal(read_report(path))
+        except ReportValidationError:
+            print(f"{label}: saved report rejected or unavailable.")
+        except ReportIdentityUnavailable as exc:
+            print(f"{label}: {exc}")
+        else:
+            proposals.append(proposal)
+            print(f"{label}: {describe_captured_proposal(proposal)}")
+    if len(proposals) == 2:
+        result = compare_captured_proposals(*proposals)
+        print(f"Comparison: {result.state}. {result.detail}")
+        comparable = result.state != "identity not established"
+    else:
+        print("Comparison: identity not established. Reports are not comparable.")
+        comparable = False
+    print("Recorded identity only; not proof of equal evidence or authenticity. "
+          "No current-head claim, findings transfer, merge, or action permission.")
+    return 0 if comparable else 6
 
 
 def _print_workspace_handoff(
