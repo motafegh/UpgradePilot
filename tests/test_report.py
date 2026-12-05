@@ -405,7 +405,7 @@ class ReportProjectionTests(unittest.TestCase):
                 return project_investigation_report(_run(h, _dependency()))
 
         report = report_for()
-        self.assertEqual(report.generator_version, "11")
+        self.assertEqual(report.generator_version, "12")
         reopened = decode_report(encode_report(report))
         self.assertEqual(report, reopened)
         ordinary = render_investigation_report(report)
@@ -449,7 +449,8 @@ class ReportProjectionTests(unittest.TestCase):
         # Owned fabricated provider inputs through ordinary investigation.
         setup = ('      - uses: actions/setup-python@v5\n        with:\n'
                  '          python-version: "3.9"\n')
-        def report_for(declaration=setup, floor=">=3.11", second_job=False):
+        def report_for(declaration=setup, floor=">=3.11", second_job=False, old_floor=">=3.9",
+                       old_extra=None, proposed_extra=None, old_missing=False):
             h = _Harness()
             h.package_client = None
             h.stop_upstream_at_changelog()
@@ -460,10 +461,21 @@ class ReportProjectionTests(unittest.TestCase):
                            ('  another:\n' + job if second_job else ''),
                            job_names=("test", "another") if second_job else ("test",))
             releases = []
-            for version, constraint in (("1.1", floor), ("1.0", ">=3.9")):
+            for version, constraint in (("1.1", floor), ("1.0", old_floor)):
+                if version == "1.0" and old_missing:
+                    releases.extend((_response(404, {}), _response(200, {"info": {"name": "demo"}})))
+                    continue
                 payload = _release_payload(name="demo", version=version)
                 payload["urls"][0].update(filename=f"demo-{version}-py3-none-any.whl",
                                           requires_python=constraint)
+                extra = proposed_extra if version == "1.1" else old_extra
+                if extra is not None:
+                    payload["urls"].append({
+                        "filename": f"demo-{version}.tar.gz",
+                        "url": f"https://files.pythonhosted.org/packages/demo-{version}.tar.gz",
+                        "packagetype": "sdist", "digests": {"sha256": "b"*64},
+                        "requires_python": extra,
+                    })
                 releases.append(_response(200, payload))
             session = Mock()
             session.get.side_effect = releases
@@ -473,7 +485,7 @@ class ReportProjectionTests(unittest.TestCase):
 
         hint = "Declared Python target review (read-only evidence check)"
         report = report_for()
-        self.assertEqual(report.generator_version, "11")
+        self.assertEqual(report.generator_version, "12")
         saved = decode_report(encode_report(report))
         ordinary = render_investigation_report(report)
         offline = render_investigation_report(saved, saved=True)
@@ -505,6 +517,57 @@ class ReportProjectionTests(unittest.TestCase):
             tampered = replace(saved, sources=tuple(changed if s == source else s for s in saved.sources))
             self.assertNotIn(hint, render_investigation_report(tampered))
         self.assertNotIn(hint, render_investigation_report(replace(saved, generator_version="9")))
+        view = "Published minimum constraint comparison"
+        self.assertIn(view, offline)
+        self.assertIn("Uniform before/after minimum comparison: >=3.9 -> >=3.11; new declared-line exclusion", offline)
+        old_metadata = next(s for s in saved.sources if s.kind == "package_metadata" and s.locator.endswith("/1.0/json"))
+        self.assertIn(f"Old 1.0 ({old_metadata.source_id}): {old_metadata.locator}", offline)
+        self.assertIn(f"Proposed 1.1 ({source.source_id}): {source.locator}", offline)
+        for changed in (
+            replace(source, locator=old_metadata.locator),
+            replace(source, identity=tuple(f for f in source.identity if f.name != "file_1_requires_python")),
+        ):
+            tampered = replace(saved, sources=tuple(changed if s == source else s for s in saved.sources))
+            rendered = render_investigation_report(tampered)
+            self.assertIn("Uniform before/after minimum comparison: not established", rendered)
+
+        self.assertIn("does not establish a usable artifact, interpreter, install, solver outcome, installer equivalence", offline)
+        historical = render_investigation_report(replace(saved, generator_version="11"), saved=True)
+        self.assertIn(hint, historical)
+        self.assertNotIn(view, historical)
+        for kwargs, expected in (
+            ({"old_floor": ">=3.10"}, "declared-line exclusion already present in the old release"),
+            ({"old_floor": None}, "not established"),
+            ({"old_missing": True}, "not established"),
+            ({"old_floor": ">=3.9.7"}, "not established"),
+            ({"old_extra": ">=3.11", "proposed_extra": ">=3.11"}, "not established"),
+            ({"old_extra": ">=3.9"}, "not established"),
+            ({"old_extra": ">=3.9", "proposed_extra": ">=3.11"}, "new declared-line exclusion"),
+        ):
+            with self.subTest(minimum=kwargs):
+                result = report_for(**kwargs)
+                self.assertEqual(result.generator_version, "12")
+                reopened = decode_report(encode_report(result))
+                self.assertEqual(reopened, result)
+                self.assertEqual(reopened.action.state, "abstain")
+                ordinary = render_investigation_report(result)
+                offline = render_investigation_report(reopened, saved=True)
+                self.assertEqual(ordinary.replace("Mode: new investigation report", "Mode: saved report; no live refresh"), offline)
+                self.assertIn(view, offline)
+                conclusion = next(line for line in offline.splitlines() if line.startswith("Uniform before/after minimum comparison:"))
+                self.assertIn(expected, conclusion)
+                if expected == "not established":
+                    self.assertNotIn("new declared-line exclusion", conclusion)
+        for kwargs in ({"second_job": True}, {"declaration": setup + setup.replace("3.9", "3.11")}, {"floor": ">=3.9"}):
+            with self.subTest(ambiguous=kwargs):
+                result = report_for(**kwargs)
+                reopened = decode_report(encode_report(result))
+                ordinary = render_investigation_report(result)
+                offline = render_investigation_report(reopened, saved=True)
+                self.assertEqual(ordinary.replace("Mode: new investigation report", "Mode: saved report; no live refresh"), offline)
+                self.assertEqual(reopened.action.state, "abstain")
+                self.assertNotIn(view, offline)
+
 
     def test_step_detail_budget_counts_serialized_bytes_and_preserves_whole_attempts(self):
         investigation = _supported_investigation()

@@ -118,9 +118,10 @@ def render_investigation_report(
     # Other profiles retain their existing presentation and version.
     selected_view = _selected_install_gap_lines(report.assessments, report.sources)
     family_view = _distribution_family_python_overview(report.assessments)
-    setup_gap = _setup_failure_gap_overview(report) if report.generator_version in {"10", "11"} else []
-    target_review = _declared_python_review_hint(report) if report.generator_version == "11" else []
-    renderer_version = "23" if target_review else "22" if setup_gap else "21" if family_view else "20" if selected_view else "19"
+    setup_gap = _setup_failure_gap_overview(report) if report.generator_version in {"10", "11", "12"} else []
+    target_review = _declared_python_review_hint(report) if report.generator_version in {"11", "12"} else []
+    floor_transition = _uniform_python_floor_transition(report) if report.generator_version == "12" else []
+    renderer_version = "24" if floor_transition else "23" if target_review else "22" if setup_gap else "21" if family_view else "20" if selected_view else "19"
     lines = ["UpgradePilot public pull-request evidence"]
     lines.append(
         "Mode: saved report; no live refresh"
@@ -136,7 +137,7 @@ def render_investigation_report(
         )
     )
     lines.extend(f"{fact.label}: {fact.value}" for fact in report.identity)
-    overview = _first_view_lines(report, selected_gap=selected_view, family_view=family_view, setup_gap=setup_gap, target_review=target_review)
+    overview = _first_view_lines(report, selected_gap=selected_view, family_view=family_view, setup_gap=setup_gap, target_review=target_review, floor_transition=floor_transition)
     # An unsupported dependency transition has no normal overview, but the
     # explicitly selected refusal still deserves its own evidence-gap view.
     lines.extend(overview or selected_view)
@@ -181,7 +182,7 @@ def _pr_description_cue(report: InvestigationReport, *, saved: bool) -> tuple[st
 
 def _first_view_lines(
     report: InvestigationReport, *, selected_gap: list[str], family_view: list[str],
-    setup_gap: list[str], target_review: list[str],
+    setup_gap: list[str], target_review: list[str], floor_transition: list[str],
 ) -> list[str]:
     """Group recorded assessments for a quick read while leaving full detail below."""
     assessments = {item.assessment_id: item for item in report.assessments}
@@ -222,6 +223,7 @@ def _first_view_lines(
     sections.extend(python_compatibility)
     sections.extend(family_view)
     sections.extend(target_review)
+    sections.extend(floor_transition)
     sections.extend(setup_gap)
     artifact = assessments.get("artifact-candidate")
     if artifact is not None and (artifact.status, artifact.state) == ("available", "established"):
@@ -1023,50 +1025,47 @@ def _artifact_python_compatibility_overview(assessments: tuple[ReportAssessment,
     return lines
 
 
-def _declared_python_review_hint(report: InvestigationReport) -> list[str]:
-    """One source review question, not an action or a fresh compatibility analysis."""
+def _declared_python_review_scope(report: InvestigationReport):
+    """Recover one exact static declaration and single-pin scope from recorded facts."""
     if report.action.state != "abstain":
-        return []
+        return None
     identity = {f.name: f.value for f in report.identity}
     assessments = {a.assessment_id: a for a in report.assessments}
     dependency = assessments.get("dependency")
     if (dependency is None or (dependency.owner, dependency.status, dependency.state)
             != ("dependency.change", "available", "supported")):
-        return []
+        return None
     transition = {f.name: f.value for f in dependency.facts}
     package, old, proposed = (transition.get(k) for k in ("package", "old_version", "proposed_version"))
     repo, head, base = (identity.get(k) for k in ("repository", "head_sha", "base_sha"))
     normalized = transition.get("normalized_package")
     if not all((package, old, proposed, repo, head, base, normalized)):
-        return []
+        return None
     comparisons = [a for a in report.assessments if a.owner == "impact.artifact_python_compatibility"]
     environments = [a for a in report.assessments if a.owner == "target.artifact_environment"
                     and a.assessment_id.startswith("artifact-environment-")]
     inventory = assessments.get("artifact-environments")
     if (len(comparisons) != 1 or len(environments) != 1 or inventory is None
             or (inventory.owner, inventory.status, inventory.state) != ("target.artifact_environment", "available", "1")):
-        return []
+        return None
     comparison, = comparisons
     environment, = environments
-    if ((comparison.status, comparison.state) != ("available", "new_exclusion")
-            or (environment.status, environment.state) != ("available", "available")):
-        return []
+    if (environment.status, environment.state) != ("available", "available"):
+        return None
     scope = {f.name: f.value for f in comparison.facts}
     names = ("workflow", "job", "dependency_source", "python", "python_declaration_location")
     if (len(scope) != len(comparison.facts) or not all(scope.get(k) for k in names)
             or not re.fullmatch(r"[0-9]+\.[0-9]+", scope["python"])
             or not re.fullmatch(r"setup-python python-version at line [1-9][0-9]*", scope["python_declaration_location"])
-            or (scope.get("old_version"), scope.get("proposed_version")) != (old, proposed)
-            or (scope.get("old_result"), scope.get("proposed_result")) != ("overlaps", "excludes")):
-        return []
+            or (scope.get("old_version"), scope.get("proposed_version")) != (old, proposed)):
+        return None
     path, sep, revision = scope["workflow"].rpartition(" @ ")
     if not path or not sep or revision != head:
-        return []
-    by_id = {s.source_id: s for s in report.sources}
+        return None
     env = {f.name: f.value for f in environment.facts}
     if (len(env) != len(environment.facts) or env.get("installation_declaration") != "observed"
             or any(env.get(k) != scope[k] for k in names)):
-        return []
+        return None
     workflow_locator = f"https://github.com/{repo}/blob/{head}/{quote(path, safe='/')}"
     workflow_sources = [s for s in report.sources
                         if s.source_id in comparison.source_ids and s.source_id in environment.source_ids
@@ -1076,7 +1075,7 @@ def _declared_python_review_hint(report: InvestigationReport) -> list[str]:
     dependency_sources = [s for s in report.sources if s.source_id in dependency.source_ids
                           and s.kind == "dependency_source"]
     if len(workflow_sources) != 1 or len(dependency_sources) != 1:
-        return []
+        return None
     workflow, = workflow_sources
     dependency_source, = dependency_sources
     dependency_identity = {f.name: f.value for f in dependency_source.identity}
@@ -1084,34 +1083,62 @@ def _declared_python_review_hint(report: InvestigationReport) -> list[str]:
             or dependency_identity.get("format") != "exact_requirement"
             or (dependency_identity.get("base_sha"), dependency_identity.get("head_sha")) != (base, head)
             or dependency_source.locator != f"https://github.com/{repo}/blob/{head}/{quote(scope['dependency_source'], safe='/')}"):
+        return None
+    return scope, package, normalized, old, proposed, workflow, dependency_source, comparison
+
+
+def _declared_python_release_operand(report, comparison, scope, package, normalized, role, version):
+    """Recover the exact retained metadata inventory, without evaluating specifiers."""
+    by_id = {s.source_id: s for s in report.sources}
+    assessments = {a.assessment_id: a for a in report.assessments}
+    parent_id = "old-package" if role == "old" else "package"
+    source = by_id.get(scope.get(f"{role}_family_source", ""))
+    parent = assessments.get(parent_id)
+    if (source is None or parent is None or source.kind != "package_metadata"
+            or source.retention != "selected_facts"
+            or source.locator != f"https://pypi.org/pypi/{quote(normalized, safe='')}/{quote(version, safe='')}/json"
+            or source.source_id not in comparison.source_ids or source.source_id not in parent.source_ids
+            or (parent.owner, parent.status, parent.state) != ("pypi.release", "available", "available")
+            or not _matches_requested_release(parent.facts, package, version)
+            or not _matches_requested_release(source.identity, package, version)):
+        return None
+    metadata = {f.name: f.value for f in source.identity}
+    count = scope.get(f"{role}_file_count", "")
+    if (not re.fullmatch(r"[1-9][0-9]*", count)
+            or metadata.get("distribution_count") != count):
+        return None
+    # Require the retained exact file facts, not merely a summary or URL.
+    rows = [v for k, v in metadata.items() if re.fullmatch(r"file_[1-9][0-9]*_filename", k)]
+    if str(len(rows)) != count or len(set(rows)) != len(rows):
+        return None
+    for i in range(1, len(rows) + 1):
+        if (not metadata.get(f"file_{i}_filename")
+                or not re.fullmatch(r"[0-9a-f]{64}", metadata.get(f"file_{i}_sha256", ""))):
+            return None
+    return source
+
+
+def _declared_python_review_hint(report: InvestigationReport) -> list[str]:
+    """One source review question, not an action or a fresh compatibility analysis."""
+    selected = _declared_python_review_scope(report)
+    if selected is None:
         return []
+    scope, package, normalized, old, proposed, workflow, dependency_source, comparison = selected
+    if ((comparison.status, comparison.state) != ("available", "new_exclusion")
+            or (scope.get("old_result"), scope.get("proposed_result")) != ("overlaps", "excludes")):
+        return []
+    workflow_locator = workflow.locator
     metadata_sources = []
-    for role, version, parent_id in (("old", old, "old-package"), ("proposed", proposed, "package")):
-        source = by_id.get(scope.get(f"{role}_family_source", ""))
-        parent = assessments.get(parent_id)
-        if (source is None or parent is None or source.kind != "package_metadata"
-                or source.retention != "selected_facts"
-                or source.locator != f"https://pypi.org/pypi/{quote(normalized, safe='')}/{quote(version, safe='')}/json"
-                or source.source_id not in comparison.source_ids or source.source_id not in parent.source_ids
-                or (parent.owner, parent.status, parent.state) != ("pypi.release", "available", "available")
-                or not _matches_requested_release(parent.facts, package, version)
-                or not _matches_requested_release(source.identity, package, version)):
+    for role, version in (("old", old), ("proposed", proposed)):
+        source = _declared_python_release_operand(report, comparison, scope, package, normalized, role, version)
+        if source is None:
             return []
         metadata = {f.name: f.value for f in source.identity}
-        count = scope.get(f"{role}_file_count", "")
-        if (not re.fullmatch(r"[1-9][0-9]*", count)
-                or metadata.get("distribution_count") != count):
+        if role == "proposed" and any(
+            metadata.get(f"file_{i}_requires_python") in (None, "", "not recorded")
+            for i in range(1, int(scope["proposed_file_count"]) + 1)
+        ):
             return []
-        # Require the retained exact file facts, not merely a summary or URL.
-        rows = [v for k, v in metadata.items() if re.fullmatch(r"file_[1-9][0-9]*_filename", k)]
-        if str(len(rows)) != count or len(set(rows)) != len(rows):
-            return []
-        for i in range(1, len(rows) + 1):
-            if (not metadata.get(f"file_{i}_filename")
-                    or not re.fullmatch(r"[0-9a-f]{64}", metadata.get(f"file_{i}_sha256", ""))):
-                return []
-            if role == "proposed" and metadata.get(f"file_{i}_requires_python") in (None, "", "not recorded"):
-                return []
         metadata_sources.append(source)
     if (scope.get("proposed_excluded_count") != scope["proposed_file_count"]
             or scope.get("proposed_overlap_count") != "0"
@@ -1136,6 +1163,84 @@ def _declared_python_review_hint(report: InvestigationReport) -> list[str]:
         "Intent is not established by the declaration. This check does not establish observed interpreter, "
         "installation, resolution or historical failure cause, and grants no maintainer action permission. Abstention is unchanged.",
     ]
+
+
+def _uniform_python_floor_transition(report: InvestigationReport) -> list[str]:
+    """Can one literal major/minor minimum describe each complete release inventory?
+
+    The existing owner result is not a universal compatibility assertion. Only
+    simple, identical file-level lower bounds in the same represented families
+    can support this narrower presentation; no specifier re-evaluation.
+    """
+    selected = _declared_python_review_scope(report)
+    if selected is None:
+        return []
+    scope, package, normalized, old, proposed, workflow, dependency_source, comparison = selected
+    if comparison.state not in {"new_exclusion", "both_excluded", "proposed_excluded", "unresolved"}:
+        return []
+    lines = [
+        "", "Published minimum constraint comparison",
+        f"Same declared Python {scope['python']}; job {scope['job']!r}, {scope['dependency_source']}.",
+        f"Declaration: {scope['python_declaration_location']} ({workflow.source_id}); {workflow.locator}",
+        f"Exact transition: {package} {old} -> {proposed} ({dependency_source.source_id}).",
+    ]
+    operands = []
+    for role, version in (("old", old), ("proposed", proposed)):
+        source = _declared_python_release_operand(report, comparison, scope, package, normalized, role, version)
+        if source is None:
+            lines.append(f"{role.title()} {version}: exact retained file inventory not established.")
+            lines.append(f"Requested version metadata (not an admitted inventory): "
+                         f"https://pypi.org/pypi/{quote(normalized, safe='')}/{quote(version, safe='')}/json")
+            operands.append(None)
+            continue
+        metadata = {f.name: f.value for f in source.identity}
+        count = int(scope[f"{role}_file_count"])
+        constraints = {metadata.get(f"file_{i}_requires_python") for i in range(1, count + 1)}
+        families = {metadata.get(f"file_{i}_type") for i in range(1, count + 1)}
+        recorded = scope.get(f"{role}_result")
+        bound = next(iter(constraints)) if len(constraints) == 1 else None
+        # Restrict compression to literal >=major.minor (not patch-specific,
+        # upper-bounded, mixed, or unknown constraints). Reuse recorded outcomes.
+        uniform = (
+            bound is not None and re.fullmatch(r">=(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", bound)
+            and families <= {"bdist_wheel", "sdist"}
+            and scope.get(f"{role}_unresolved_count") == "0"
+            and ((recorded == "overlaps" and scope.get(f"{role}_overlap_count") == str(count)
+                  and scope.get(f"{role}_excluded_count") == "0")
+                 or (recorded == "excludes" and scope.get(f"{role}_excluded_count") == str(count)
+                     and scope.get(f"{role}_overlap_count") == "0"))
+        )
+        lines.append(f"{role.title()} {version} ({source.source_id}): {source.locator}")
+        lines.append(f"Inspect retained file facts: --open-report PATH --show-facts {source.source_id}.")
+        if not uniform:
+            if constraints.intersection({None, "", "not recorded"}):
+                reason = "missing file constraints"
+            elif len(constraints) != 1:
+                reason = "mixed file constraints"
+            elif not re.fullmatch(r">=(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", bound):
+                reason = "non-simple or patch-specific constraint"
+            elif not families <= {"bdist_wheel", "sdist"}:
+                reason = "unadmitted distribution type"
+            else:
+                reason = "incomplete or non-uniform recorded outcome"
+            lines.append(f"  A single literal major/minor minimum is not established: {reason}.")
+            operands.append(None)
+        else:
+            lines.append(f"  All {count} published files record {bound}; recorded line result: {recorded}.")
+            operands.append((bound, families, recorded))
+    before, after = operands
+    if before is None or after is None:
+        lines.append("Uniform before/after minimum comparison: not established (one or both operands are incomplete or non-uniform).")
+    elif before[1] != after[1]:
+        lines.append("Uniform before/after minimum comparison: not established (different represented artifact families).")
+    elif (before[2], after[2]) == ("overlaps", "excludes") and (comparison.status, comparison.state) == ("available", "new_exclusion"):
+        lines.append(f"Uniform before/after minimum comparison: {before[0]} -> {after[0]}; new declared-line exclusion across the complete matched publication inventories.")
+    elif (before[2], after[2]) == ("excludes", "excludes") and (comparison.status, comparison.state) == ("available", "both_excluded"):
+        lines.append(f"Uniform before/after minimum comparison: {before[0]} -> {after[0]}; declared-line exclusion already present in the old release.")
+    else:
+        lines.append("Uniform before/after minimum comparison: not established.")
+    lines.append("This concerns literal published minima and the same static line only; it does not establish a usable artifact, interpreter, install, solver outcome, installer equivalence, failure cause or maintainer action.")
+    return lines
 
 
 def _distribution_family_python_overview(assessments: tuple[ReportAssessment, ...]) -> list[str]:
