@@ -26,7 +26,9 @@ from .report_file import ReportValidationError, decode_report, encode_report
 from .report_projection import project_caller_signature_report, validate_selected_workflow_report
 from .workspace.checkpoint_revision import CheckpointRevision, CheckpointStorageError, StoredCheckpoint
 from .workspace.checkpoint_store import CheckpointStore
-from .workspace.lifecycle_boundary import CapturedLifecycleRecord, reconstruct_lifecycle_history
+from .workspace.lifecycle_boundary import (
+    CapturedLifecycleRecord, ReconstructedLifecycleRecord, reconstruct_lifecycle_history,
+)
 from .workspace.lifecycle_host import InvestigationWorkspaceHost
 from .workspace.lifecycle_records import (
     InvestigationNeed, LifecycleMethodIdentity, ProceduralTermination, ViewDelivery, decode_lifecycle_value,
@@ -192,14 +194,16 @@ def investigate_and_deliver_caller_signature(
     return workspace_publication_handoff(host, report, problems)
 
 
-def _validate_selected_report_target(report: InvestigationReport, target: ExactInvestigationTarget) -> None:
+def validate_selected_report_target(report: InvestigationReport, target: ExactInvestigationTarget) -> None:
     identity = {fact.name: fact.value for fact in report.identity}
     if any(identity.get(key) != value for key, value in (
         ("repository", target.repository), ("pull_number", str(target.pull_number)),
         ("base_sha", target.base_sha), ("head_sha", target.head_sha),
     )):
         raise NativeReconstructionError("wrong_target", "Report target differs from selected revision.")
-    dependency = next(a for a in report.assessments if a.assessment_id == "dependency")
+    dependency = next((a for a in report.assessments if a.assessment_id == "dependency"), None)
+    if dependency is None:
+        raise NativeReconstructionError("invalid_report_basis", "Report lacks its dependency basis.")
     facts = {fact.name: fact.value for fact in dependency.facts}
     if target.normalized_package is None:
         if dependency.state == "supported":
@@ -223,7 +227,7 @@ def deliver_selected_workflow_report(
         if observation is None:
             raise NativeReconstructionError("missing_native_material", "Selected workflow not captured.")
         encoded = encode_report(report)
-        _validate_selected_report_target(report, revision.boundary.target)
+        validate_selected_report_target(report, revision.boundary.target)
         validate_selected_workflow_report(report, observation)
         if report.action.state != "abstain":
             raise ReportValidationError("Selected-workflow delivery does not admit a non-abstention action.")
@@ -261,12 +265,12 @@ def retained_report_presence(revision: CheckpointRevision) -> bool:
         return False
     return any(
         isinstance(value := decode_lifecycle_value(record.kind, record.codec_version, record.payload), ViewDelivery)
-        and _is_report_delivery(record, value)
+        and is_report_delivery(record, value)
         for record in revision.lifecycle_history.records if record.kind == "view_delivery"
     )
 
 
-def _is_report_delivery(record: CapturedLifecycleRecord, value: ViewDelivery) -> bool:
+def is_report_delivery(record: CapturedLifecycleRecord, value: ViewDelivery) -> bool:
     # Future report encodings are present-but-unsupported, not absent. Recognition
     # never dispatches a decoder named by retained content.
     return value.representation.startswith("upgradepilot-investigation-report/") or (
@@ -274,6 +278,22 @@ def _is_report_delivery(record: CapturedLifecycleRecord, value: ViewDelivery) ->
             REPORT_METHOD.method, SELECTED_WORKFLOW_REPORT_METHOD.method,
         )
     )
+
+
+def reconstruct_checkpoint_lifecycle(
+    store: CheckpointStore, revision: CheckpointRevision,
+) -> tuple[ReconstructedLifecycleRecord, ...]:
+    """Recover the selected lifecycle against its declared original bases only."""
+    if revision.lifecycle_history is None:
+        return ()
+    bases = {revision.revision_id: revision.boundary}
+    for record in revision.lifecycle_history.records:
+        if record.basis_revision_id not in bases:
+            bases[record.basis_revision_id] = store.read_revision(
+                revision.lineage_id, record.basis_revision_id,
+                expected_target=revision.boundary.target,
+            ).revision.boundary
+    return reconstruct_lifecycle_history(revision.lifecycle_history, bases=bases)
 
 
 def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -> OpenedCallerSignatureCheckpoint:
@@ -291,18 +311,11 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
     reports = []
     termination = None
     if revision.lifecycle_history is not None:
-        bases = {revision.revision_id: revision.boundary}
-        for record in revision.lifecycle_history.records:
-            if record.basis_revision_id not in bases:
-                bases[record.basis_revision_id] = store.read_revision(
-                    revision.lineage_id, record.basis_revision_id,
-                    expected_target=revision.boundary.target,
-                ).revision.boundary
-        for item in reconstruct_lifecycle_history(revision.lifecycle_history, bases=bases):
+        for item in reconstruct_checkpoint_lifecycle(store, revision):
             value, record = item.value, item.capture
             if isinstance(value, ProceduralTermination) and value.run_id == revision.lineage_id:
                 termination = value
-            if isinstance(value, ViewDelivery) and _is_report_delivery(record, value):
+            if isinstance(value, ViewDelivery) and is_report_delivery(record, value):
                 if record.method not in (REPORT_METHOD, REPORT_METHOD_WITH_CI, SELECTED_WORKFLOW_REPORT_METHOD) or value.representation != REPORT_REPRESENTATION:
                     raise NativeReconstructionError("unsupported_report_projection", "No installed report delivery support.")
                 has_ci = any(r.family == "ci_job_log_diagnostic" for r in revision.boundary.records)
@@ -327,7 +340,7 @@ def open_caller_signature_checkpoint(store: CheckpointStore, revision_id: str) -
                 if has_selected:
                     if observation is None:
                         raise NativeReconstructionError("missing_native_material", "Selected workflow observation unavailable.")
-                    _validate_selected_report_target(report, target)
+                    validate_selected_report_target(report, target)
                     validate_selected_workflow_report(report, observation)
                     if report.action.state != "abstain":
                         raise ReportValidationError("Selected-workflow delivery does not admit a non-abstention action.")

@@ -275,7 +275,7 @@ Add `--follow-adapter-calls` to a live caller/signature command to look for one 
 
 When multiple recorded target calls share one complete argument-fit result, the first view puts the shared outcome, conditional path and both exact signature references together. Use `--show-source` to open the referenced source. The detailed report retains the individual comparisons and their premises.
 
-### Add one selected historical CI job
+### Inspect retained caller/signature inputs
 
 For one explicitly selected caller/signature Workspace revision, inspect its
 retained source-analysis inputs **before** considering replay:
@@ -290,10 +290,32 @@ source ref/path/content digests, module roles and analysis limits, and distingui
 missing inputs from refused material. Optional comparison and CI records are
 shown as encoded presence only; lifecycle ancestry is not checked and no other
 revision or provider is contacted. Even when a typed source-analysis input is
-retained, replay readiness is **unestablished**: no supported Workspace
-revision-to-replay contract is defined. Report delivery, ordinary offline reopen,
+retained, replay readiness is **unestablished**: no supported caller/signature
+source-analysis replay contract is defined. Report delivery, ordinary offline reopen,
 historical evaluator identity and replay success are separate questions. The
 preview does not change the saved report or its action.
+
+### Replay one retained selected-workflow report projection
+
+```bash
+upgradepilot --open-workspace PATH --revision REVISION_ID --replay-selected-workflow-projection
+```
+
+This opt-in contract admits only a complete, positive selected-workflow
+declaration with its typed exact native inputs and one historical report
+delivery (method `selected-workflow/1`, report generator `8`). The reader
+validates the selected revision and its declared original lifecycle bases in
+the same store, then compares the assessment and both linked source records
+with a fresh in-memory invocation of the existing deterministic projector.
+Report-local source IDs are aligned before comparison. Missing/ambiguous
+delivery, incomplete input, integrity or identity disagreement, and unsupported
+versions refuse. Exit 0 = reproduced, 12 = different, 9 = refused. Digests
+identify the compared slice, not a complete report or source authenticity.
+There is no workflow parsing or execution, source analysis, installation, CI,
+provider access, report replacement or action synthesis. Other historical
+profiles and caller/signature analysis readiness remain unestablished.
+
+### Add one selected historical CI job
 
 The explicit `caller-signature-ci` profile combines caller/signature analysis with a bounded log observation from one selected failed GitHub Actions job. It requires `--expected-base`, `--expected-head`, positive `--ci-run-id`, `--ci-run-attempt`, and `--ci-job-id`, and a private `--workspace-store`. Use the exact PR head and attempt when selecting the job. Access to the log depends on GitHub permissions, and a missing log remains an explicit evidence problem.
 

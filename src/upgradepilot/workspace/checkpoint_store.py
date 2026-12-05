@@ -253,6 +253,10 @@ class CheckpointStore:
         self._busy_timeout_ms = busy_timeout_ms
         self._schema_version = 1
 
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
+
     @classmethod
     def create(
         cls,

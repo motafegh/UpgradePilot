@@ -15,7 +15,7 @@ def render_replay_input_preview(store: CheckpointStore, revision_id: str) -> tup
     lines = [
         "Workspace retained replay inputs (read-only)",
         f"Selected revision: {json.dumps(revision_id)}",
-        "Replay readiness: unestablished (no supported Workspace revision-to-replay contract).",
+        "Replay readiness: unestablished (no supported caller/signature source-analysis replay contract).",
         "Offline replay permission and success are not established.",
         "Report delivery and ordinary offline reopen: not evaluated by this preview.",
     ]
@@ -47,7 +47,7 @@ def render_replay_input_preview(store: CheckpointStore, revision_id: str) -> tup
         record = records.get(family)
         state = "retained (encoded only; not interpreted)" if record and record.outcome == "recorded" else "unavailable"
         lines.append(f"Optional {family}: {state}.")
-    lines.append("Optional full execution environment and replay contract: unavailable in this preview.")
+    lines.append("Optional full execution environment and caller/signature replay contract: unavailable in this preview.")
     required = ("investigation_inputs", "caller_signature_sources")
     missing = [family for family in required if family not in records or records[family].outcome != "recorded"]
     if missing:

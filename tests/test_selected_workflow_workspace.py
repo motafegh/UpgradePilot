@@ -143,6 +143,144 @@ class SelectedWorkflowWorkspaceTests(unittest.TestCase):
             self.assertIn("Source unavailable", text)
         return path, revision_id, opened
 
+    def replay(self, path, revision_id):
+        return self.open(path, revision_id, "--replay-selected-workflow-projection")
+
+    def test_replay_projection_reproduces_only_selected_typed_slice(self):
+        path, revision_id, report, _ = self.save()
+        from upgradepilot.report_projection import project_selected_workflow_view
+        before = self.open(path, revision_id)
+        database = path / "workspace.sqlite3"
+        digest = sha256(database.read_bytes()).hexdigest()
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view",
+                   wraps=project_selected_workflow_view) as project, patch(
+            "upgradepilot.ci.selected_workflow.parse_workflow_definition",
+            side_effect=AssertionError("workflow parsing forbidden")
+        ), patch("upgradepilot.investigation.run_source_analysis", side_effect=AssertionError("source analysis forbidden")), patch(
+            "upgradepilot.report_projection.synthesize_maintainer_action", side_effect=AssertionError("action synthesis forbidden")
+        ), patch("upgradepilot.cli.AcquisitionSession", side_effect=AssertionError("providers forbidden")), patch(
+            "socket.socket.connect", side_effect=AssertionError("network forbidden")
+        ), patch.object(CheckpointStore, "publish", side_effect=AssertionError("store write forbidden")), patch(
+            "os.walk", side_effect=AssertionError("filesystem traversal forbidden")
+        ):
+            status, display = self.replay(path, revision_id)
+        self.assertEqual(status, 0, display)
+        self.assertEqual(project.call_count, 1)
+        self.assertIn("Replay outcome: reproduced", display)
+        self.assertIn("Historical method: selected-workflow/1; generator: 8", display)
+        self.assertIn("No workflow parsing/execution", display)
+        self.assertEqual(sha256(database.read_bytes()).hexdigest(), digest)
+        self.assertEqual(before, self.open(path, revision_id))
+        self.assertEqual(read_report(self.root / "report.json"), report)
+        self.assertEqual(report.action.state, "abstain")
+
+    def test_replay_projection_refuses_missing_source_and_native_only_revision(self):
+        path, revision_id, _, _ = self.save("missing")
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
+            status, display = self.replay(path, revision_id)
+        self.assertEqual(status, 9, display)
+        self.assertIn("incomplete_projection_input", display)
+        project.assert_not_called()
+        status, display = self.replay(path, "not-a-revision")
+        self.assertEqual(status, 9, display)
+        self.assertIn("missing_checkpoint_revision", display)
+
+    def test_replay_projection_refuses_unresolved_ci_gate(self):
+        path, revision_id, _, _ = self.save("ci_error")
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
+            status, display = self.replay(path, revision_id)
+        self.assertEqual(status, 9, display)
+        self.assertIn("incomplete_projection_input", display)
+        project.assert_not_called()
+
+    def test_replay_projection_refuses_earlier_native_only(self):
+        path, revision_id, _, _ = self.save()
+        opened = open_caller_signature_checkpoint(CheckpointStore.open(path, read_only=True), revision_id)
+        earlier = opened.selected.revision.predecessor_id
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
+            status, display = self.replay(path, earlier)
+        self.assertEqual(status, 9, display)
+        self.assertIn("missing_or_ambiguous_report_delivery", display)
+        project.assert_not_called()
+
+    def test_replay_projection_different_for_fabricated_retained_output(self):
+        def changed(result, **kwargs):
+            report = project_investigation_report(result, **kwargs)
+            # Change an output display field only; inputs and source bindings stay intact.
+            assessments = tuple(replace(a, topic="Fabricated alternate display topic")
+                                if a.assessment_id == "selected-workflow-declaration" else a
+                                for a in report.assessments)
+            return replace(report, assessments=assessments)
+        # Fabricated test control bypasses producer's usual equality guard once.
+        with patch("upgradepilot.cli.project_investigation_report", side_effect=changed), patch(
+            "upgradepilot.caller_signature_delivery.validate_selected_workflow_report"
+        ):
+            path, revision_id, report, _ = self.save()
+        status, display = self.replay(path, revision_id)
+        self.assertEqual(status, 12, display)
+        self.assertIn("Replay outcome: different", display)
+        self.assertIn("Differing output fields: topic", display)
+        self.assertEqual(report.action.state, "abstain")
+        self.assertEqual(read_report(self.root / "report.json"), report)
+        self.assertEqual(self.open(path, revision_id)[0], 9)
+
+    def test_replay_projection_refuses_fabricated_mismatched_source(self):
+        def changed(result, **kwargs):
+            report = project_investigation_report(result, **kwargs)
+            sources = []
+            for source in report.sources:
+                if source.kind == "workflow_source" and any(f.name == "static_job" for f in source.identity):
+                    content = source.content + "\\n# fabricated control\\n"
+                    identity = tuple(replace(f, value=sha256(content.encode()).hexdigest()) if f.name == "sha256" else f for f in source.identity)
+                    source = replace(source, content=content, identity=identity)
+                sources.append(source)
+            return replace(report, sources=tuple(sources))
+        with patch("upgradepilot.cli.project_investigation_report", side_effect=changed), patch(
+            "upgradepilot.caller_signature_delivery.validate_selected_workflow_report"
+        ):
+            path, revision_id, _, _ = self.save()
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
+            status, display = self.replay(path, revision_id)
+        self.assertEqual(status, 9, display)
+        self.assertIn("invalid_report_basis", display)
+        project.assert_not_called()
+
+    def test_replay_projection_refuses_unsupported_delivery_version(self):
+        from upgradepilot.caller_signature_delivery import SELECTED_WORKFLOW_REPORT_METHOD
+        with patch("upgradepilot.caller_signature_delivery.SELECTED_WORKFLOW_REPORT_METHOD",
+                   replace(SELECTED_WORKFLOW_REPORT_METHOD, version="selected-workflow/999")):
+            path, revision_id, _, _ = self.save()
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
+            status, display = self.replay(path, revision_id)
+        self.assertEqual(status, 9, display)
+        self.assertIn("unsupported_report_projection", display)
+        project.assert_not_called()
+
+    def test_replay_projection_refuses_corrupt_fabricated_revision(self):
+        import sqlite3
+        path, revision_id, _, _ = self.save()
+        with sqlite3.connect(path / "workspace.sqlite3") as connection:
+            trigger = connection.execute(
+                "SELECT sql FROM sqlite_schema WHERE name='immutable_revisions_update'"
+            ).fetchone()[0]
+            connection.execute("DROP TRIGGER immutable_revisions_update")
+            connection.execute("UPDATE revisions SET digest=? WHERE revision_id=?", ("0" * 64, revision_id))
+            connection.execute(trigger)
+        with patch("upgradepilot.workspace.selected_projection_replay.project_selected_workflow_view") as project:
+            status, display = self.replay(path, revision_id)
+        self.assertEqual(status, 9, display)
+        self.assertIn("invalid_checkpoint_storage", display)
+        project.assert_not_called()
+
+    def test_replay_projection_requires_exact_offline_selection(self):
+        flag = "--replay-selected-workflow-projection"
+        for args in ([flag], ["--open-workspace", str(self.root), flag],
+                     ["--open-workspace", str(self.root), "--revision", "x", flag, "--preview-replay"],
+                     ["--open-workspace", str(self.root), "--revision", "x", flag, "--show-source", "source-1"]):
+            with self.subTest(args=args), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+                main(args)
+            self.assertEqual(exc.exception.code, 2)
+
     def test_declared_report_and_original_source_round_trip(self):
         self.check_saved("declared", "direct_requirements_install_declared", True)
 

@@ -117,8 +117,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--open-workspace", metavar="PATH",
                         help="Open one exact retained Workspace revision offline.")
     parser.add_argument("--revision", metavar="REVISION_ID", help="Exact revision for --open-workspace.")
-    parser.add_argument("--preview-replay", action="store_true",
+    inspection.add_argument("--preview-replay", action="store_true",
                         help="Inspect retained caller/signature inputs without replaying or opening a report.")
+    inspection.add_argument("--replay-selected-workflow-projection", action="store_true",
+                            help="Compare the retained selected-workflow declaration report projection offline.")
     return parser
 
 
@@ -181,6 +183,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--show-facts requires --open-report")
     if args.revision is not None and args.open_workspace is None:
         parser.error("--revision requires --open-workspace")
+    if args.replay_selected_workflow_projection and args.open_workspace is None:
+        parser.error("--replay-selected-workflow-projection requires --open-workspace and --revision")
     if args.preview_replay and (args.open_workspace is None or args.show_source is not None or args.show_facts is not None):
         parser.error("--preview-replay requires --open-workspace and cannot combine with source/fact display")
     if args.open_workspace is not None:
@@ -189,6 +193,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.open_report, args.evidence_profile, args.workspace_store,
         )):
             parser.error("--open-workspace requires --revision and cannot combine with live or report arguments")
+        if args.replay_selected_workflow_projection:
+            from .workspace.selected_projection_replay import replay_selected_workflow_projection
+            try:
+                store = CheckpointStore.open(Path(args.open_workspace), read_only=True)
+                code, display = replay_selected_workflow_projection(store, args.revision)
+            except CheckpointStorageError as error:
+                print(f"Replay outcome: refused ({error.reason}).")
+                return 9
+            _safe_print(display)
+            return code
         if args.preview_replay:
             from .workspace.replay_preview import render_replay_input_preview
             try:
