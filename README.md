@@ -286,6 +286,42 @@ Exit 0 means comparison admitted, 6 means a refused stage, and 2 means invalid
 arguments. No freshness, evidence equality, merged findings or new action claim
 follows. No acquisition, replay or writes occur.
 
+### Experimental offline explicit-peer pin declaration view
+
+Supply a base and head copy of the **same** flat exact requirements lock, the
+changed distribution, one nominated unchanged peer, and retained exact-release
+PyPI JSON for that peer. The command reads only those explicit local paths.
+
+```bash
+upgradepilot --experimental-peer-pin base-lock.txt head-lock.txt changed-pkg peer-pkg peer-release.json
+```
+
+For example, fabricated base/head files contain `changed-pkg==1.4` /
+`changed-pkg==2.0` respectively, plus `peer-pkg==2.0` in both. The
+fabricated release response is:
+
+```json
+{"info":{"name":"peer-pkg","version":"2.0","requires_dist":["changed-pkg>=1,<2"]}}
+```
+
+The view reports the file digests, exact pins with line numbers, matching
+release identity, raw declaration at its JSON index, and `conflicts` for the
+proposed 2.0 pin. `satisfies` describes membership in that one specifier
+(including explicitly pinned prereleases), not a compatibility verdict.
+Both determinate relations exit 0; missing or unsupported premises exit 6
+with an evidence gap. Mixed modes or repeated selections exit 2.
+
+Only unique, plain `name==version` lines plus blank lines/full-line comments
+are supported (1 MiB per lock); no includes, options, hashes, markers, extras,
+URLs or non-exact pins. The selected peer must have the same version in both
+locks, and its release JSON (8 MiB maximum) must contain a unique unconditional
+version constraint on the changed package. Ambiguous or malformed evidence is
+incomplete; absent edges are not a compatibility result. Digests identify the
+supplied bytes, not their authenticity, revision, CI consumption or index.
+No automatic discovery, network, resolution, report mutation or evaluation
+of the historical failure occurs; existing admission, recommendations and
+abstention remain independent.
+
 New investigations also preserve the first observed PR description when it fits the 256KiB UTF-8 bound. The PR source records its state, observation time, API locator, byte count and digest where available. Empty, missing, null, invalid and oversized bodies remain distinct; older reports may have no recorded description. Copied release notes remain unverified PR context, with upstream coverage unassessed.
 
 When the upstream repository source is unavailable and the report retains a PR description with text, the assessment includes the command to open that source. A new investigation also gives the save option needed for offline inspection.

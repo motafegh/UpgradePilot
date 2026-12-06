@@ -1,11 +1,13 @@
 # UpgradePilot Current Memory
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-06
 **Authority:** sole owner of the live project position, current blockers, selected continuation, and current learning depth. Detailed historical evidence remains in the linked cycle/evidence records; this file intentionally summarizes the current live state.
 
 **Publication cadence:** Ali explicitly authorizes committing and pushing each coherent, appropriately validated in-scope increment as work progresses. Record actual proof and remaining debt with each increment; this publication instruction does not expand the selected implementation responsibility.
 
 ## Current position
+
+**Experimental offline explicit-peer pin view delivered — December 6.** [Checkpoint](working-memory/2026-12-06_experimental-offline-peer-pin.md): exclusive `--experimental-peer-pin` compares one named unchanged peer across two supplied plain exact locks, matches retained release identity and checks one unconditional declared constraint against the proposed pin; missing/unsupported premises remain incomplete. Fabricated conflict/satisfies/missing controls and input hashes verified; 66 focused installed tests passed (10 new), full suite not rerun. No discovery, acquisition, CI attribution, report/gate/action changes or recommendation; independent usefulness and runtime consumption remain unestablished. Ownership separate.
 
 **Saved-review missing job-name evidence question recovered — December 6.** [Checkpoint](working-memory/2026-12-06_saved-review-missing-job-name-recovery.md): rebuilt the unpublished lost increment from adb97a9; exact attempt and missing name facts displayed only for typed missing-name refusal, conflicting scope separate, gates and abstain unchanged. 56 focused installed tests passed; fabricated admitted/refused/conflict CLI and all input hashes verified. No acquisition or new action claim.
 

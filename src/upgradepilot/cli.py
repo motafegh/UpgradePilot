@@ -98,6 +98,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--review-reports", action="append", nargs=2, metavar=("LEFT", "RIGHT"),
         help="Walk two selected saved reports through proposal and CI review gates offline.",
     )
+    parser.add_argument(
+        "--experimental-peer-pin", action="append", nargs=5,
+        metavar=("BASE_LOCK", "HEAD_LOCK", "CHANGED_PACKAGE", "PEER_PACKAGE", "PEER_RELEASE_JSON"),
+        help="Offline declaration comparison for one explicitly selected unchanged peer.",
+    )
     inspection = parser.add_mutually_exclusive_group()
     inspection.add_argument(
         "--show-source", metavar="SOURCE_ID",
@@ -148,6 +153,15 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.experimental_peer_pin is not None:
+        if (len(args.experimental_peer_pin) != 1 or any(value is not None and value is not False
+                for name, value in vars(args).items() if name != "experimental_peer_pin")):
+            parser.error("--experimental-peer-pin requires one explicit selection and no other arguments")
+        from .dependency.peer_pin import inspect_peer_pin
+
+        view = inspect_peer_pin(*args.experimental_peer_pin[0])
+        _safe_print(view.render())
+        return 6 if view.outcome == "incomplete" else 0
     if args.review_reports is not None:
         if (len(args.review_reports) != 1 or any(value is not None and value is not False
                 for name, value in vars(args).items() if name != "review_reports")):
