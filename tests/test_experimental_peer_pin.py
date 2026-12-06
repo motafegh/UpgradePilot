@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -42,6 +43,31 @@ class ExperimentalPeerPinTests(unittest.TestCase):
         self.assertIn("info.requires_dist[0]", report)
         self.head.write_text("changed-pkg==1.5\npeer-pkg==2.0\n")
         self.result("satisfies", "Changed-Pkg>=1,<2")
+
+    def test_all_four_declaration_transitions_and_unknown(self):
+        for raw, base, proposed, transition in (
+            ("changed-pkg>=1,<2", "satisfies", "conflicts", "new exclusion under this declaration"),
+            ("changed-pkg>=1", "satisfies", "satisfies", "both satisfy"),
+            ("changed-pkg>=2", "conflicts", "satisfies", "exclusion removed under this declaration"),
+            ("changed-pkg<1", "conflicts", "conflicts", "both excluded under this declaration"),
+        ):
+            with self.subTest(raw=raw):
+                self.metadata([raw])
+                view = inspect_peer_pin(*self.args)
+                self.assertEqual((view.base_outcome, view.outcome, view.transition),
+                                 (base, proposed, transition))
+                self.assertIn(f"Base pin relation to same declaration: {base}.", view.render())
+                self.assertIn(f"Declared relation transition: {transition}.", view.render())
+        self.metadata(["changed-pkg>=1; python_version < '3.12'"])
+        view = inspect_peer_pin(*self.args)
+        self.assertEqual((view.base_outcome, view.outcome, view.transition),
+                         ("incomplete", "incomplete", "not established"))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFO control")
+    def test_nonregular_file_refused_without_blocking(self):
+        self.release.unlink()
+        os.mkfifo(self.release)
+        self.result("incomplete", "regular local file required")
 
     def test_missing_lock_and_peer(self):
         self.head.unlink()

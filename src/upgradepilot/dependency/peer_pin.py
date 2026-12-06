@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import stat
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -39,12 +39,26 @@ class ExactPin:
 class PeerPinView:
     outcome: Literal["satisfies", "conflicts", "incomplete"]
     observations: tuple[str, ...]
+    base_outcome: Literal["satisfies", "conflicts", "incomplete"] = "incomplete"
+
+    @property
+    def transition(self) -> str:
+        if "incomplete" in (self.base_outcome, self.outcome):
+            return "not established"
+        return {
+            ("satisfies", "satisfies"): "both satisfy",
+            ("satisfies", "conflicts"): "new exclusion under this declaration",
+            ("conflicts", "satisfies"): "exclusion removed under this declaration",
+            ("conflicts", "conflicts"): "both excluded under this declaration",
+        }[(self.base_outcome, self.outcome)]
 
     def render(self) -> str:
         return "\n".join((
             "Experimental offline explicit-peer declaration view",
             *self.observations,
+            f"Base pin relation to same declaration: {self.base_outcome}.",
             f"Declared constraint relation: {self.outcome}.",
+            f"Declared relation transition: {self.transition}.",
             "Limits: supplied file identities only; no proof of repository revision, "
             "CI consumption, effective index, artifact or installed environment.",
             "No resolution, CI failure causation, compatibility verdict or "
@@ -60,11 +74,11 @@ def _name(value: object) -> str:
 
 def _read(path: str, label: str, limit: int, observations: list[str]) -> str:
     # Require regular files, and bound actual bytes read even if a file grows.
-    source = Path(path)
     try:
-        if not stat.S_ISREG(source.stat().st_mode):
-            raise EvidenceUnavailable(f"{label}: regular local file required.")
-        with source.open("rb") as stream:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise EvidenceUnavailable(f"{label}: regular local file required.")
             raw = stream.read(limit + 1)
     except OSError:
         raise EvidenceUnavailable(f"{label}: selected local file missing or unreadable.") from None
@@ -155,6 +169,7 @@ def _declared_requirement(
 
 def inspect_peer_pin(
     base_lock: str, head_lock: str, changed_package: str, peer_package: str, peer_release: str,
+    *, expected_versions: tuple[Version, Version] | None = None,
 ) -> PeerPinView:
     observations: list[str] = []
     try:
@@ -174,6 +189,10 @@ def inspect_peer_pin(
             )
         if base[changed].version == head[changed].version:
             raise EvidenceUnavailable("Changed package: distinct proposed pin not established.")
+        if expected_versions is not None:
+            if (base[changed].version, head[changed].version) != expected_versions:
+                raise EvidenceUnavailable("Supplied changed pins do not match recorded proposal values.")
+            observations.append("Saved proposal alignment: supplied changed pin values match.")
         if base[peer].version != head[peer].version:
             raise EvidenceUnavailable("Selected peer: unchanged exact pin not established.")
         metadata = _read(peer_release, "Peer release metadata", _MAX_RELEASE_BYTES, observations)
@@ -185,8 +204,13 @@ def inspect_peer_pin(
         if not requirement.specifier or any(s.operator == "===" for s in requirement.specifier):
             raise EvidenceUnavailable("Peer declaration: supported version constraint missing.")
         # Membership only, including explicit prerelease pins; this is not resolver policy.
-        satisfies = requirement.specifier.contains(head[changed].version, prereleases=True)
-        return PeerPinView("satisfies" if satisfies else "conflicts", tuple(observations))
+        base_satisfies = requirement.specifier.contains(base[changed].version, prereleases=True)
+        head_satisfies = requirement.specifier.contains(head[changed].version, prereleases=True)
+        return PeerPinView(
+            "satisfies" if head_satisfies else "conflicts",
+            tuple(observations),
+            "satisfies" if base_satisfies else "conflicts",
+        )
     except EvidenceUnavailable as error:
         observations.append(f"Evidence gap: {error}")
         return PeerPinView("incomplete", tuple(observations))

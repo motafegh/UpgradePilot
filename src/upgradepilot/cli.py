@@ -103,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar=("BASE_LOCK", "HEAD_LOCK", "CHANGED_PACKAGE", "PEER_PACKAGE", "PEER_RELEASE_JSON"),
         help="Offline declaration comparison for one explicitly selected unchanged peer.",
     )
+    parser.add_argument(
+        "--experimental-peer-pin-report", action="append", nargs=5,
+        metavar=("REPORT", "BASE_LOCK", "HEAD_LOCK", "PEER_PACKAGE", "PEER_RELEASE_JSON"),
+        help="Compare one explicit peer using pin values matched to a selected saved proposal offline.",
+    )
     inspection = parser.add_mutually_exclusive_group()
     inspection.add_argument(
         "--show-source", metavar="SOURCE_ID",
@@ -153,6 +158,23 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.experimental_peer_pin_report is not None:
+        if (len(args.experimental_peer_pin_report) != 1 or any(value is not None and value is not False
+                for name, value in vars(args).items() if name != "experimental_peer_pin_report")):
+            parser.error("--experimental-peer-pin-report requires one explicit selection and no other arguments")
+        from .dependency.peer_pin import PeerPinView
+        from .report_peer_pin import inspect_saved_proposal_peer
+
+        path, *selection = args.experimental_peer_pin_report[0]
+        _safe_print(f"Selected saved report: {path!r}.")
+        try:
+            report = read_report(path)
+        except ReportValidationError:
+            view = PeerPinView("incomplete", ("Evidence gap: selected saved report rejected or unavailable.",))
+        else:
+            view = inspect_saved_proposal_peer(report, *selection)
+        _safe_print(view.render())
+        return 6 if view.outcome == "incomplete" else 0
     if args.experimental_peer_pin is not None:
         if (len(args.experimental_peer_pin) != 1 or any(value is not None and value is not False
                 for name, value in vars(args).items() if name != "experimental_peer_pin")):

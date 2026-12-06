@@ -306,10 +306,14 @@ fabricated release response is:
 
 The view reports the file digests, exact pins with line numbers, matching
 release identity, raw declaration at its JSON index, and `conflicts` for the
-proposed 2.0 pin. `satisfies` describes membership in that one specifier
-(including explicitly pinned prereleases), not a compatibility verdict.
-Both determinate relations exit 0; missing or unsupported premises exit 6
-with an evidence gap. Mixed modes or repeated selections exit 2.
+proposed 2.0 pin. It also evaluates the base pin against the **same**
+unchanged peer declaration. The four determinate transitions distinguish both
+pins satisfying, a new exclusion, an exclusion removed, and both pins excluded.
+`satisfies` describes membership in that one specifier (including explicitly
+pinned prereleases), not a compatibility verdict; a new exclusion is not proof
+of CI causation. Both determinate proposed relations exit 0; missing or
+unsupported premises exit 6 with an evidence gap and no established transition.
+Mixed modes or repeated selections exit 2.
 
 Only unique, plain `name==version` lines plus blank lines/full-line comments
 are supported (1 MiB per lock); no includes, options, hashes, markers, extras,
@@ -321,6 +325,24 @@ supplied bytes, not their authenticity, revision, CI consumption or index.
 No automatic discovery, network, resolution, report mutation or evaluation
 of the historical failure occurs; existing admission, recommendations and
 abstention remain independent.
+
+To compare the same explicit local artifacts with a recorded ordinary proposal,
+select one existing saved report instead of entering the changed package name:
+
+```bash
+upgradepilot --experimental-peer-pin-report report.json base-lock.txt head-lock.txt peer-pkg peer-release.json
+```
+
+This checks the saved report through the existing recorded proposal identity
+reader, requires a single recorded requirements-family transition source, then
+uses the report's normalized package and old/proposed PEP 440 version values.
+If the supplied pin values disagree, the comparison stops before peer release
+metadata is read. A match is value alignment only: the recorded source path,
+frozen revisions and the separate local file digests do **not** prove that
+those local files came from the recorded path/revisions or were consumed by CI.
+The saved report and its action remain unchanged. Unsupported reports,
+multiple or non-requirements sources, and evidence gaps remain incomplete.
+There is no automatic file selection or evidence acquisition.
 
 New investigations also preserve the first observed PR description when it fits the 256KiB UTF-8 bound. The PR source records its state, observation time, API locator, byte count and digest where available. Empty, missing, null, invalid and oversized bodies remain distinct; older reports may have no recorded description. Copied release notes remain unverified PR context, with upstream coverage unassessed.
 
