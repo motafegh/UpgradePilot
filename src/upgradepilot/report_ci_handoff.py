@@ -18,6 +18,15 @@ class CIHandoffUnavailable(ValueError):
     """Comparable CI scope is not established."""
 
 
+class MissingJobNameFacts(CIHandoffUnavailable):
+    """Attempt contains job facts but lacks the corresponding recorded names."""
+
+    def __init__(self, attempt: ReportSource, job_ids: tuple[str, ...]):
+        super().__init__("Recorded attempt job identity fields are incomplete.")
+        self.attempt = attempt
+        self.job_ids = job_ids
+
+
 @dataclass(frozen=True, slots=True)
 class JobScope:
     source_index: str
@@ -157,6 +166,9 @@ def _captured_ci_scope(report: InvestigationReport, captured: CapturedAttempt) -
     job_fact_ids = {m[1] for key in run if (m := re.fullmatch(
         r"job_([1-9][0-9]*)_(?:head_sha|status|conclusion|steps)", key))}
     if raw_ids != job_fact_ids:
+        # Preserve the refusal; describe only the strictly missing-name case.
+        if raw_ids < job_fact_ids:
+            raise MissingJobNameFacts(attempt, tuple(sorted(job_fact_ids - raw_ids)))
         raise CIHandoffUnavailable("Recorded attempt job identity fields are incomplete.")
     if run.get("captured_job_count") != str(len(raw_ids)):
         raise CIHandoffUnavailable("Recorded attempt job inventory is incomplete.")

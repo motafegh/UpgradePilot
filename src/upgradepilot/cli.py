@@ -478,7 +478,7 @@ def _review_reports(left: str, right: str) -> int:
         describe_captured_proposal,
     )
     from .report_ci_handoff import (
-        CIHandoffUnavailable, captured_workflow_attempt, compare_ci_captures,
+        CIHandoffUnavailable, MissingJobNameFacts, captured_workflow_attempt, compare_ci_captures,
     )
 
     print("Saved review summary: two explicitly selected reports; offline.")
@@ -535,6 +535,16 @@ def _review_reports(left: str, right: str) -> int:
                 _safe_print(f"{label}: recorded workflow {attempt.scope[0]}; "
                             f"run {attempt.scope[1]} attempt {attempt.scope[2]}.")
                 _print_attempt_references(path, attempt)
+        missing = exc.__cause__
+        if isinstance(missing, MissingJobNameFacts):
+            _safe_print(f"Missing retained evidence in refused capture: {missing.attempt.source_id} "
+                        f"({missing.attempt.locator}).")
+            _safe_print("  Recorded job name facts absent: " + ", ".join(
+                f"job_{job_id}_name" for job_id in missing.job_ids))
+            print("  Evidence for reconsideration: independently retained reported names for these job IDs "
+                  "in this exact attempt, bound to its job identity facts. "
+                  "Names from the other capture do not fill this gap.")
+            print("  Other requirements remain unchecked; no outcome or comparability inferred.")
         print("STOP at CI comparability: no paired observations displayed.")
         return _review_limits(6)
 

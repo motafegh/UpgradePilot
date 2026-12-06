@@ -61,6 +61,7 @@ class SavedReviewSummaryTests(unittest.TestCase):
         self.assertLess(text.index("2. CI comparability"), text.index("3. Recorded capture"))
         self.assertIn("Proposal comparison: same captured proposal", text)
         self.assertIn("CI comparison admitted", text)
+        self.assertNotIn("Evidence for reconsideration", text)
         self.assertIn("Left: associated reported job 301 (completed / success)", text)
         self.assertIn("Right: job evidence missing/unavailable", text)
         self.assertIn("Left: aggregate CI supported_runtime_correlated", text)
@@ -105,6 +106,23 @@ class SavedReviewSummaryTests(unittest.TestCase):
         self.assertIn("Incompatible observed scope", text)
         self.assertIn("actions/runs/101/attempts/1", text)
         self.assertIn("actions/runs/101/attempts/2", text)
+
+    def test_missing_job_name_evidence_question(self):
+        right = fabricated_capture()
+        source = next(s for s in right.sources if s.kind == "workflow_execution")
+        missing = replace(source, identity=tuple(f for f in source.identity if f.name != "job_301_name"))
+        right = replace(right, sources=tuple(missing if s == source else s for s in right.sources))
+        text = self.invoke(fabricated_capture(), right, 6)
+        self.assertIn("Missing retained evidence in refused capture: " + source.source_id, text)
+        self.assertIn(source.locator, text)
+        self.assertIn("Recorded job name facts absent: job_301_name", text)
+        self.assertIn("Names from the other capture do not fill this gap", text)
+        self.assertIn("Other requirements remain unchecked", text)
+
+    def test_conflicting_scope_has_no_missing_evidence_question(self):
+        text = self.invoke(fabricated_capture(), fabricated_capture("other_job"), 6)
+        self.assertIn("associated job IDs differ", text)
+        self.assertNotIn("Evidence for reconsideration", text)
 
     def test_mixed_scope_stops_with_reason(self):
         text = self.invoke(fabricated_capture(), fabricated_capture("mixed"), 6)
